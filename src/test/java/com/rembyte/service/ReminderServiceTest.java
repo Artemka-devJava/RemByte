@@ -68,20 +68,22 @@ class ReminderServiceTest {
     }
 
     @Test
-    void staleOrders_onlyReadyOrCompletedOlderThanThreshold() {
+    void staleOrders_onlyReadyOlderThanThreshold() {
         Client c = new Client("Иван", "+79990000001");
         c.setId(3L);
 
         Order fresh = order(1L, "READY", c, LocalDateTime.now().minusDays(5));
         Order stale = order(2L, "READY", c, LocalDateTime.now().minusDays(45));
+        // «Завершён» = выдан/закрыт: даже старый — НЕ попадает в напоминания.
         Order completedStale = order(3L, "COMPLETED", c, LocalDateTime.now().minusDays(90));
 
         when(orders.findByStatus("READY")).thenReturn(List.of(fresh, stale));
-        when(orders.findByStatus("COMPLETED")).thenReturn(List.of(completedStale));
+        lenient().when(orders.findByStatus("COMPLETED")).thenReturn(List.of(completedStale));
 
         List<ReminderService.StaleOrder> list = service.staleOrders();
 
-        assertThat(list).extracting(ReminderService.StaleOrder::orderId).containsExactly(3L, 2L); // старейший первым
+        // только залежавшийся READY; COMPLETED исключён
+        assertThat(list).extracting(ReminderService.StaleOrder::orderId).containsExactly(2L);
         assertThat(list).allMatch(s -> "Иван".equals(s.clientName()));
     }
 
@@ -90,12 +92,10 @@ class ReminderServiceTest {
         Client c = new Client("П", "+70000000000");
         Order o = new Order("ФБ-1", c);
         o.setId(1L);
-        o.setStatus("COMPLETED");
+        o.setStatus("READY");
         o.setCreatedAt(LocalDateTime.now().minusDays(100));
         o.setUpdatedAt(LocalDateTime.now().minusDays(2));      // недавно трогали
-        o.setCompletedAt(LocalDateTime.now().minusDays(100));
-        when(orders.findByStatus("READY")).thenReturn(List.of());
-        when(orders.findByStatus("COMPLETED")).thenReturn(List.of(o));
+        when(orders.findByStatus("READY")).thenReturn(List.of(o));
 
         assertThat(service.staleOrders()).isEmpty(); // свежий updatedAt → не «залежался»
     }

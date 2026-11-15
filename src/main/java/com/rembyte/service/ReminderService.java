@@ -21,8 +21,13 @@ import java.util.List;
 @Transactional
 public class ReminderService {
 
-    /** Статусы «работа сделана, ждём выдачи». */
-    private static final List<String> DONE_NOT_ISSUED = List.of("READY", "COMPLETED");
+    /**
+     * Статусы «работа сделана, ждём выдачи». Только READY («Готов»): заказ
+     * починен, но клиент ещё не забрал. COMPLETED («Завершён») — это уже
+     * закрытый/выданный заказ (проставляется completedAt, учитывается как
+     * выручка в статистике), по нему напоминать «лежит с …» не нужно.
+     */
+    private static final List<String> DONE_NOT_ISSUED = List.of("READY");
 
     private final ReminderRepository reminders;
     private final OrderRepository orders;

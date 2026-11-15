@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -51,13 +52,18 @@ public class DatabaseBackupService {
     }
 
     public void backupToStream(OutputStream outputStream, BackupLevel level) throws Exception {
-        byte[] sqlBytes = buildDatabaseDump(level);
         boolean full = level == BackupLevel.FULL;
 
-        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(outputStream), StandardCharsets.UTF_8)) {
-            ZipEntry sqlEntry = new ZipEntry("database.sql");
-            zip.putNextEntry(sqlEntry);
-            zip.write(sqlBytes);
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(outputStream), StandardCharsets.UTF_8);
+             Connection conn = dataSource.getConnection()) {
+
+            // database.sql — пишем потоково прямо в архив, не собирая весь дамп
+            // (включая hex всех фото/видео) в один byte[] в памяти: иначе большой
+            // бэкап с сотнями мегабайт вложений валился бы с OutOfMemoryError.
+            zip.putNextEntry(new ZipEntry("database.sql"));
+            PrintWriter sqlWriter = new PrintWriter(new OutputStreamWriter(zip, StandardCharsets.UTF_8));
+            writeDatabaseDump(conn, level, sqlWriter);
+            sqlWriter.flush();   // НЕ close(): это закрыло бы весь ZipOutputStream
             zip.closeEntry();
 
             ZipEntry meta = new ZipEntry("backup-info.txt");
@@ -66,25 +72,31 @@ public class DatabaseBackupService {
                     + "format=fixbyte-backup-v3\n"
                     + "level=" + level.name().toLowerCase() + "\n"
                     + "includesBlobs=" + full + "\n"
-                    + "includesLegacyUploads=" + full + "\n";
+                    + "includesLegacyUploads=" + full + "\n"
+                    + "includesMedia=" + full + "\n";
             zip.write(metaText.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
 
             if (full) {
                 addUploadsToZip(zip);
+                // Вложения дублируются в архив настоящими открываемыми файлами в
+                // media/<раздел>/<владелец>/<имя> — чтобы бэкап был самодостаточным
+                // и просматриваемым (открыл архив — видно все фото). Восстановление
+                // по-прежнему идёт из database.sql; папка media/ при restore
+                // игнорируется (данные берутся из дампа, дублей не будет).
+                addMediaFilesToZip(conn, zip);
             }
         }
     }
 
-    private byte[] buildDatabaseDump(BackupLevel level) throws Exception {
-        try (Connection conn = dataSource.getConnection()) {
-            if (isH2(conn)) {
-                // H2 (локальный fallback без MariaDB) не понимает "SHOW CREATE TABLE" —
-                // используем встроенный SCRIPT, который сам корректно упорядочивает
-                // CREATE TABLE/ALTER TABLE ADD CONSTRAINT и данные.
-                return buildH2ScriptDump(conn, level);
-            }
-            return buildMariaDbDump(conn, level);
+    private void writeDatabaseDump(Connection conn, BackupLevel level, PrintWriter w) throws Exception {
+        if (isH2(conn)) {
+            // H2 (локальный fallback без MariaDB) не понимает "SHOW CREATE TABLE" —
+            // используем встроенный SCRIPT, который сам корректно упорядочивает
+            // CREATE TABLE/ALTER TABLE ADD CONSTRAINT и данные.
+            writeH2ScriptDump(conn, level, w);
+        } else {
+            writeMariaDbDump(conn, level, w);
         }
     }
 
@@ -93,7 +105,7 @@ public class DatabaseBackupService {
         return product != null && product.toUpperCase(Locale.ROOT).contains("H2");
     }
 
-    private byte[] buildH2ScriptDump(Connection conn, BackupLevel level) throws Exception {
+    private void writeH2ScriptDump(Connection conn, BackupLevel level, PrintWriter w) throws Exception {
         boolean light = level == BackupLevel.LIGHT;
         // Лёгкий бэкап: строки таблиц с бинарными колонками (фото/вложения) не выгружаем.
         Set<String> skipInsertTables = new HashSet<>();
@@ -104,9 +116,7 @@ public class DatabaseBackupService {
                 }
             }
         }
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(32 * 1024);
-        try (PrintWriter w = new PrintWriter(new OutputStreamWriter(baos, StandardCharsets.UTF_8));
-             Statement st = conn.createStatement();
+        try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SCRIPT NOPASSWORDS NOSETTINGS DROP")) {
 
             w.println("-- FixByte CRM — Резервная копия базы данных (H2)");
@@ -124,7 +134,6 @@ public class DatabaseBackupService {
                 w.println(line);
             }
             w.flush();
-            return baos.toByteArray();
         }
     }
 
@@ -142,51 +151,47 @@ public class DatabaseBackupService {
         return false;
     }
 
-    byte[] buildMariaDbDump(Connection conn, BackupLevel level) throws Exception {
+    void writeMariaDbDump(Connection conn, BackupLevel level, PrintWriter w) throws Exception {
         boolean light = level == BackupLevel.LIGHT;
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(32 * 1024);
-        try (PrintWriter w = new PrintWriter(new OutputStreamWriter(baos, StandardCharsets.UTF_8))) {
 
-            w.println("-- FixByte CRM — Резервная копия базы данных");
-            w.println("-- Создана: " + LocalDateTime.now());
-            w.println("-- ==========================================");
+        w.println("-- FixByte CRM — Резервная копия базы данных");
+        w.println("-- Создана: " + LocalDateTime.now());
+        w.println("-- ==========================================");
+        w.println();
+        w.println("SET FOREIGN_KEY_CHECKS = 0;");
+        w.println("SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';");
+        w.println();
+
+        List<String> tables = getTables(conn);
+        for (String table : tables) {
+            w.println("-- ── Таблица: `" + table + "` ──");
+            w.println("DROP TABLE IF EXISTS `" + table + "`;");
+
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SHOW CREATE TABLE `" + table + "`")) {
+                if (rs.next()) {
+                    w.println(rs.getString(2) + ";");
+                }
+            }
             w.println();
-            w.println("SET FOREIGN_KEY_CHECKS = 0;");
-            w.println("SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';");
-            w.println();
 
-            List<String> tables = getTables(conn);
-            for (String table : tables) {
-                w.println("-- ── Таблица: `" + table + "` ──");
-                w.println("DROP TABLE IF EXISTS `" + table + "`;");
-
-                try (Statement st = conn.createStatement();
-                     ResultSet rs = st.executeQuery("SHOW CREATE TABLE `" + table + "`")) {
-                    if (rs.next()) {
-                        w.println(rs.getString(2) + ";");
-                    }
-                }
+            // Лёгкий бэкап: таблицы с бинарными колонками (фото, вложения) —
+            // только структура, без данных.
+            if (light && hasBinaryColumn(conn, table)) {
+                w.println("-- (лёгкий бэкап: данные пропущены — таблица с бинарными вложениями)");
                 w.println();
-
-                // Лёгкий бэкап: таблицы с бинарными колонками (фото, вложения) —
-                // только структура, без данных.
-                if (light && hasBinaryColumn(conn, table)) {
-                    w.println("-- (лёгкий бэкап: данные пропущены — таблица с бинарными вложениями)");
-                    w.println();
-                    continue;
-                }
-
-                try (Statement st = conn.createStatement();
-                     ResultSet rs = st.executeQuery("SELECT * FROM `" + table + "`")) {
-                    writeRowInserts(rs, table, w);
-                }
-                w.println();
+                continue;
             }
 
-            w.println("SET FOREIGN_KEY_CHECKS = 1;");
-            w.flush();
-            return baos.toByteArray();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT * FROM `" + table + "`")) {
+                writeRowInserts(rs, table, w);
+            }
+            w.println();
         }
+
+        w.println("SET FOREIGN_KEY_CHECKS = 1;");
+        w.flush();
     }
 
     /**
@@ -286,6 +291,164 @@ public class DatabaseBackupService {
         } catch (UncheckedIOException ex) {
             throw ex.getCause();
         }
+    }
+
+    // ===== Вложения как настоящие файлы (media/) =====
+
+    /** Человекочитаемые имена папок для известных таблиц-вложений. */
+    private static final Map<String, String> MEDIA_FOLDERS = Map.of(
+            "order_attachments", "orders",
+            "part_item_photos", "parts",
+            "client_photos", "clients",
+            "kanban_card_attachment", "kanban"
+    );
+    /** Колонки-кандидаты на «оригинальное имя файла» (первая найденная — используется). */
+    private static final List<String> NAME_COLUMNS =
+            List.of("original_name", "file_name", "filename", "stored_name", "name", "title");
+    /** Колонки-кандидаты на content-type. */
+    private static final List<String> TYPE_COLUMNS =
+            List.of("content_type", "mime_type", "contenttype", "mimetype");
+
+    /**
+     * Дублирует все бинарные вложения (BLOB-колонки) в архив настоящими файлами:
+     * {@code media/<раздел>/<id-владельца>/<id>_<имя>.<ext>}. Работает без знания
+     * схемы: раздел берётся по имени таблицы, владелец — первая колонка вида
+     * {@code *_id}, имя/тип — из подходящих колонок, расширение — из имени файла,
+     * content-type или сигнатуры байтов.
+     */
+    private void addMediaFilesToZip(Connection conn, ZipOutputStream zip) throws SQLException, IOException {
+        for (String table : getTables(conn)) {
+            if (hasBinaryColumn(conn, table)) {
+                exportTableMedia(conn, table, zip);
+            }
+        }
+    }
+
+    private void exportTableMedia(Connection conn, String table, ZipOutputStream zip) throws SQLException, IOException {
+        String folder = MEDIA_FOLDERS.getOrDefault(table.toLowerCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
+
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT * FROM `" + table + "`")) {
+            ResultSetMetaData meta = rs.getMetaData();
+            int cols = meta.getColumnCount();
+
+            List<Integer> binaryCols = new ArrayList<>();
+            for (int i = 1; i <= cols; i++) {
+                if (isBinaryType(meta, i)) binaryCols.add(i);
+            }
+            if (binaryCols.isEmpty()) return;
+
+            int idCol = columnIndex(meta, List.of("id"));
+            if (idCol == 0) idCol = 1;                 // нет колонки id — берём первую
+            int ownerCol = ownerColumnIndex(meta, idCol);
+            int nameCol = columnIndex(meta, NAME_COLUMNS);
+            int typeCol = columnIndex(meta, TYPE_COLUMNS);
+            boolean manyBinary = binaryCols.size() > 1;
+
+            while (rs.next()) {
+                String id = String.valueOf(rs.getObject(idCol));
+                String owner = ownerCol > 0 ? sanitize(String.valueOf(rs.getObject(ownerCol))) : null;
+                String origName = nameCol > 0 ? rs.getString(nameCol) : null;
+                String type = typeCol > 0 ? rs.getString(typeCol) : null;
+
+                for (int bc : binaryCols) {
+                    byte[] data = rs.getBytes(bc);
+                    if (data == null || data.length == 0) continue;
+
+                    String base = stripExtension(sanitize(origName));
+                    if (base.isEmpty()) base = "file";
+                    String ext = extensionFor(origName, type, data);
+                    String colTag = manyBinary ? "_" + meta.getColumnName(bc).toLowerCase(Locale.ROOT) : "";
+                    String fileName = id + colTag + "_" + base + ext;
+
+                    StringBuilder path = new StringBuilder("media/").append(folder).append('/');
+                    if (owner != null && !owner.isEmpty()) path.append(owner).append('/');
+                    path.append(fileName);
+
+                    zip.putNextEntry(new ZipEntry(path.toString()));
+                    zip.write(data);
+                    zip.closeEntry();
+                }
+            }
+        }
+    }
+
+    /** Индекс первой из колонок-кандидатов (без учёта регистра), либо 0. */
+    private int columnIndex(ResultSetMetaData meta, List<String> candidates) throws SQLException {
+        for (String cand : candidates) {
+            for (int i = 1; i <= meta.getColumnCount(); i++) {
+                if (cand.equalsIgnoreCase(meta.getColumnName(i))) return i;
+            }
+        }
+        return 0;
+    }
+
+    /** Первая колонка вида {@code *_id}, кроме самого PK — это «владелец» (заказ, клиент, …). */
+    private int ownerColumnIndex(ResultSetMetaData meta, int idCol) throws SQLException {
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+            if (i == idCol) continue;
+            String n = meta.getColumnName(i);
+            if (n != null && n.toLowerCase(Locale.ROOT).endsWith("_id")) return i;
+        }
+        return 0;
+    }
+
+    /** Безопасное имя для файла/папки внутри архива (без путей, ASCII, без спецсимволов). */
+    private String sanitize(String name) {
+        if (name == null) return "";
+        String n = name.replace('\\', '/');
+        int slash = n.lastIndexOf('/');
+        if (slash >= 0) n = n.substring(slash + 1);       // только имя, без каталогов
+        n = n.trim().replaceAll("[^A-Za-z0-9._-]", "_").replaceAll("_{2,}", "_");
+        if (n.startsWith("_")) n = n.substring(1);
+        if (n.length() > 120) n = n.substring(0, 120);
+        return n;
+    }
+
+    private String stripExtension(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    private String extensionFor(String originalName, String contentType, byte[] data) {
+        if (originalName != null) {
+            int dot = originalName.lastIndexOf('.');
+            if (dot >= 0 && dot < originalName.length() - 1) {
+                String ext = originalName.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                if (!ext.isEmpty() && ext.length() <= 5) return "." + ext;
+            }
+        }
+        String fromType = extFromContentType(contentType);
+        if (fromType != null) return fromType;
+        String fromMagic = extFromMagic(data);
+        return fromMagic != null ? fromMagic : ".bin";
+    }
+
+    private String extFromContentType(String contentType) {
+        if (contentType == null) return null;
+        switch (contentType.trim().toLowerCase(Locale.ROOT)) {
+            case "image/jpeg": case "image/jpg": return ".jpg";
+            case "image/png":  return ".png";
+            case "image/webp": return ".webp";
+            case "image/gif":  return ".gif";
+            case "application/pdf": return ".pdf";
+            case "video/mp4":  return ".mp4";
+            case "video/webm": return ".webm";
+            case "video/quicktime": return ".mov";
+            default: return null;
+        }
+    }
+
+    /** Определить тип по сигнатуре (на случай пустого content-type и имени без расширения). */
+    private String extFromMagic(byte[] d) {
+        if (d.length >= 3 && (d[0] & 0xFF) == 0xFF && (d[1] & 0xFF) == 0xD8 && (d[2] & 0xFF) == 0xFF) return ".jpg";
+        if (d.length >= 4 && (d[0] & 0xFF) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return ".png";
+        if (d.length >= 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F'
+                && d[8] == 'W' && d[9] == 'E' && d[10] == 'B' && d[11] == 'P') return ".webp";
+        if (d.length >= 4 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' && d[3] == '8') return ".gif";
+        if (d.length >= 4 && d[0] == '%' && d[1] == 'P' && d[2] == 'D' && d[3] == 'F') return ".pdf";
+        if (d.length >= 8 && d[4] == 'f' && d[5] == 't' && d[6] == 'y' && d[7] == 'p') return ".mp4";
+        return null;
     }
 
     private List<String> getTables(Connection conn) throws SQLException {
@@ -449,7 +612,7 @@ public class DatabaseBackupService {
     }
 
     /**
-     * Бэкапы MariaDB и H2 пишутся в разных диалектах SQL (см. {@link #buildDatabaseDump}:
+     * Бэкапы MariaDB и H2 пишутся в разных диалектах SQL (см. {@link #writeDatabaseDump}:
      * MariaDB — дамп через {@code SHOW CREATE TABLE} с {@code SET FOREIGN_KEY_CHECKS}/
      * {@code ENGINE=InnoDB}; H2 — через встроенный {@code SCRIPT}). Восстановить бэкап
      * с одного движка на другой нельзя — набор статусов/таблиц этого не даёт понять, и

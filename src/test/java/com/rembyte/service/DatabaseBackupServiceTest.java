@@ -16,6 +16,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -174,7 +176,37 @@ class DatabaseBackupServiceTest {
         assertThat(sql.toUpperCase()).contains("PART_ITEM_PHOTOS"); // структура таблицы есть
     }
 
+    /** Полный бэкап дублирует вложения настоящими файлами в media/ (имя .jpg, байты 1-в-1). */
+    @Test
+    void fullBackupExportsAttachmentsAsRealFiles() throws Exception {
+        byte[] jpeg = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3, 4, 5 };
+        insertPhoto(7, "снимок.jpg", "image/jpeg", jpeg);
+
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        service.backupToStream(zip, BackupLevel.FULL);
+
+        Map<String, byte[]> entries = allEntries(zip.toByteArray());
+        String mediaName = entries.keySet().stream()
+                .filter(n -> n.startsWith("media/parts/") && n.endsWith(".jpg"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("нет media/parts/*.jpg в архиве: " + entries.keySet()));
+        assertThat(entries.get(mediaName)).isEqualTo(jpeg);
+        // database.sql по-прежнему на месте — восстановление идёт из него
+        assertThat(entries).containsKey("database.sql");
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
+
+    private static Map<String, byte[]> allEntries(byte[] zipBytes) throws Exception {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry e;
+            while ((e = zin.getNextEntry()) != null) {
+                if (!e.isDirectory()) out.put(e.getName(), zin.readAllBytes());
+            }
+        }
+        return out;
+    }
 
     private void insertPhoto(long id, String name, String type, byte[] content) throws Exception {
         try (Connection c = ds.getConnection();
