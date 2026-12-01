@@ -299,9 +299,9 @@ docker ps
   создаётся автоматически, перенос данных из `order_services` выполняет
   `OrderLineMigrationService` при первом старте (лог `OrderLine migration completed`).
   Отключается флагом `fixbyte.orderlines.migration.enabled=false`.
-- **prod** (`ddl-auto=validate`): перед деплоем выполнить SQL-скрипт
-  `sql/2026-09-06-order-lines.sql` (создание таблицы + перенос данных +
-  пересчёт сумм). Сделать backup БД заранее.
+- **prod** (`ddl-auto=validate`): отдельный SQL не нужен — таблицу создают
+  миграции Flyway при старте, перенос данных делает `OrderLineMigrationService`.
+  Сделать backup БД заранее.
 - Старая таблица `order_services` не удаляется автоматически. После проверки
   корректности заказов её можно удалить вручную (`DROP TABLE order_services;`).
 - Десктоп- и mobile-клиенты — обёртки над веб-интерфейсом, отдельных действий
@@ -313,9 +313,8 @@ docker ps
 `client_photos`. Карточка клиента — страница `/clients/{id}`.
 
 - **dev / docker / h2** (`ddl-auto=update`): создаётся автоматически.
-- **prod** (`ddl-auto=validate`): перед деплоем выполнить
-  `sql/2026-09-06-client-mechanism.sql` (ALTER `clients` + 3 новые таблицы).
-  Сделать backup БД заранее.
+- **prod** (`ddl-auto=validate`): отдельный SQL не нужен — поля и таблицы
+  создают миграции Flyway при старте. Сделать backup БД заранее.
 - Телефоны нормализуются приложением к виду `+7XXXXXXXXXX`. Существующие
   записи в неедином формате лучше привести к нему вручную (не ломая
   уникальность `phone`) — тогда заработает поиск дублей.
@@ -344,11 +343,12 @@ docker ps
   `static/images/logo.png`.
 - Шрифт PDF — `src/main/resources/fonts/DroidSans.ttf` (Apache 2.0,
   кириллица + №; знак ₽ отсутствует, используется «руб.»).
-- **prod** (`ddl-auto=validate`): выполнить `sql/2026-09-09-company-settings.sql`
-  (таблица `company_settings`). И, если у Hibernate ранее было создано
-  CHECK-ограничение `attachment_type IN ('PHOTO','VIDEO','FILE')` — снять его
-  (см. `sql/2026-09-09-acceptance-act.sql`), иначе вставка `ACT` упадёт. Тип
-  вложения теперь хранится через `AttributeConverter`, новых CHECK не создаётся.
+- **prod** (`ddl-auto=validate`): отдельный SQL не нужен — `company_settings`
+  создаётся миграциями Flyway. Если база создавалась очень старой версией и в
+  `order_attachments` осталось CHECK-ограничение
+  `attachment_type IN ('PHOTO','VIDEO','FILE')` — снимите его вручную
+  (`ALTER TABLE order_attachments DROP CHECK ...`), иначе вставка `ACT` упадёт
+  (сейчас тип хранится через `AttributeConverter`, новых CHECK не создаётся).
 - Мобильное приложение (Android): на карточке клиента — список заказов и
   кнопка «+ Заказ»; экран заказа — кнопка «Акт приёмки — печать» (системный
   диалог печати Android → сетевой принтер по Mopria/IPP) и «Отправить PDF».
