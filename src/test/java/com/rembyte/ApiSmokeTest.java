@@ -26,6 +26,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -205,5 +206,58 @@ class ApiSmokeTest {
                         .content("{\"number\":\"" + number + "\",\"phone\":\"0000\"}"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/status").with(anonymous())).andExpect(status().isOk());
+    }
+
+    /**
+     * CSRF: браузерный запрос (есть Origin/Sec-Fetch-Site) без токена — 403, с
+     * токеном — проходит; нативное приложение (без этих заголовков) — проходит
+     * как раньше.
+     */
+    @Test
+    void csrfRequiredForBrowserApiRequestsButNotForNativeClients() throws Exception {
+        String body = "{\"text\":\"Перезвонить\"}";
+
+        mockMvc.perform(post("/api/reminders").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .header("Origin", "https://evil.example").header("Sec-Fetch-Site", "cross-site"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/reminders").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .header("Origin", "http://localhost").header("Sec-Fetch-Site", "same-origin")
+                        .with(csrf()))
+                .andExpect(status().isCreated());
+
+        // мобильное приложение: ни Origin, ни Sec-Fetch-* — токен не нужен
+        mockMvc.perform(post("/api/reminders").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+
+        // формы и админка вне /api — токен нужен всегда (восстановление бэкапа и т.п.)
+        mockMvc.perform(post("/admin/backup/store")).andExpect(status().isForbidden());
+    }
+
+    /** Удалять клиентов, заказы и платежи может только администратор. */
+    @Test
+    @WithMockUser(username = "operator", roles = "OPERATOR")
+    void operatorCannotDeleteOrdersPaymentsOrClients() throws Exception {
+        Client client = clientRepository.save(new Client("Не удалять", "+79995550099"));
+        Order order = new Order();
+        order.setOrderNumber("SMOKE-ROLE-1");
+        order.setClient(client);
+        order = orderRepository.save(order);
+
+        mockMvc.perform(delete("/api/orders/{id}", order.getId())).andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/orders/{id}/payments/{p}", order.getId(), 1L)).andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/clients/{id}", client.getId())).andExpect(status().isForbidden());
+        mockMvc.perform(get("/h2-console/")).andExpect(status().isForbidden());
+        // а работать с заказом оператор может
+        mockMvc.perform(get("/api/orders/{id}", order.getId())).andExpect(status().isOk());
+        org.assertj.core.api.Assertions.assertThat(orderRepository.findById(order.getId())).isPresent();
+    }
+
+    /** Корень сайта ведёт на панель управления (отдельная «Главная» убрана). */
+    @Test
+    void rootRedirectsToDashboard() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/dashboard"));
     }
 }

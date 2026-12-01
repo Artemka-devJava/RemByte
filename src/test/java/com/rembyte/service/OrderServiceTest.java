@@ -515,6 +515,44 @@ class OrderServiceTest {
                 .doesNotContain("мастер");
     }
 
+    /**
+     * Мобильные приложения шлют в PUT только заметки, описание и строки —
+     * мастер, срок, устройство, гарантия и расходники не должны стираться.
+     */
+    @Test
+    void updateOrder_partialPayloadKeepsFieldsItDidNotSend() {
+        AppUser master = new AppUser("petya", "{noop}x", "OPERATOR", "Петя");
+        master.setId(5L);
+        ClientDevice device = new ClientDevice();
+        device.setId(8L);
+        device.setClient(client(1));
+        Order order = new Order();
+        order.setId(1L);
+        order.setClient(client(1));
+        order.setAssignee(master);
+        order.setDevice(device);
+        order.setDueDate(LocalDate.of(2026, 12, 20));
+        order.setWarrantyDays(90);
+        order.setMaterialCost(Money.of(300));
+        order.setDeviceDescription("Старое описание");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        Order data = new Order();
+        data.setNotes("Заявка (моб. приложение)");
+        data.getLines().add(rawLine("Предварительная оценка", 2000.0, 1));
+
+        service.updateOrder(1L, data, java.util.Set.of("notes", "lines"));
+
+        assertThat(order.getAssignee()).isSameAs(master);
+        assertThat(order.getDevice()).isSameAs(device);
+        assertThat(order.getDueDate()).isEqualTo(LocalDate.of(2026, 12, 20));
+        assertThat(order.getWarrantyDays()).isEqualTo(90);
+        assertThat(order.getMaterialCost()).isEqualByComparingTo("300");
+        assertThat(order.getDeviceDescription()).as("описание не прислали — не трогаем").isEqualTo("Старое описание");
+        assertThat(order.getNotes()).isEqualTo("Заявка (моб. приложение)");
+        assertThat(order.getTotalPrice()).isEqualByComparingTo("2000");
+    }
+
     // ── гарантийный случай ──
 
     @Test
@@ -594,6 +632,20 @@ class OrderServiceTest {
         assertThat(stats.getNetProfit()).isEqualByComparingTo("3000"); // 4000 − 300 − 700
         assertThat(stats.getByAssignee()).extracting(OrderStatistics.AssigneeStats::name)
                 .containsExactly("Без мастера", "Петя"); // по выручке
+    }
+
+    @Test
+    void getStatistics_groupsPaymentsByMethodLargestFirst() {
+        when(orderRepository.periodTotals(any(), any())).thenReturn(List.<Object[]>of(new Object[]{0L, null, null, null, null}));
+        when(paymentRepository.totalsByMethod(any(), any())).thenReturn(List.of(
+                new Object[]{PaymentMethod.CASH, 2L, new BigDecimal("1500.50")},
+                new Object[]{PaymentMethod.CARD, 1L, new BigDecimal("3000.00")}));
+
+        OrderStatistics stats = service.getStatistics(LocalDateTime.now().minusDays(1), LocalDateTime.now());
+
+        assertThat(stats.getByPaymentMethod()).extracting(OrderStatistics.MethodStats::label)
+                .containsExactly("Карта", "Наличные");
+        assertThat(stats.getPaymentsReceived()).isEqualByComparingTo("4500.50");
     }
 
     @Test
