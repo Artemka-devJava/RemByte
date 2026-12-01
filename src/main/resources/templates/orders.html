@@ -286,7 +286,7 @@
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-danger"    onclick="deleteCurrentOrder()" style="margin-right:auto;">🗑 Удалить заказ</button>
+      <button class="btn btn-danger"    onclick="deleteCurrentOrder()" style="margin-right:auto;" sec:authorize="hasRole('ADMIN')">🗑 Удалить заказ</button>
       <button class="btn btn-secondary" onclick="closeViewOrderModal()">Закрыть</button>
       <button class="btn btn-accent"    id="btnPrintReceipt" onclick="openCurrentReceipt()" style="display:none;">🧾 Напечатать чек</button>
       <button class="btn btn-secondary" onclick="openEditFromView()">✏️ Редактировать</button>

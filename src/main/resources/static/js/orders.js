@@ -1109,7 +1109,7 @@ async function loadPaymentHistory(orderId) {
         <div class="payment-history-row">
             <span class="payment-history-amount">${formatCurrency(p.amount)}</span>
             <span class="payment-history-meta">${PAYMENT_METHOD_LABELS[p.method] || p.method} · ${formatDate(p.paymentDate)}</span>
-            <button type="button" class="payment-history-del" title="Удалить платёж" onclick="deletePaymentFromHistory(${p.id})">🗑</button>
+            ${IS_ADMIN ? `<button type="button" class="payment-history-del" title="Удалить платёж (только администратор)" onclick="deletePaymentFromHistory(${p.id})">🗑</button>` : ''}
         </div>
     `).join('');
 }

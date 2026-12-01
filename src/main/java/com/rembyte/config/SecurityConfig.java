@@ -22,6 +22,7 @@ import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.LinkedHashMap;
+import java.util.Set;
 
 /**
  * Конфигурация безопасности FixByte CRM
@@ -86,8 +87,9 @@ public class SecurityConfig {
                 .requestMatchers("/ws/chat/operator").hasAnyRole("ADMIN", "OPERATOR")
                 // Точка входа для мобильного/нативных клиентов
                 .requestMatchers("/api/auth/**").permitAll()
-                // H2 консоль
-                .requestMatchers("/h2-console/**").permitAll()
+                // H2-консоль (есть только в профиле h2) — прямой доступ к базе,
+                // поэтому только администратору (раньше была открыта без входа).
+                .requestMatchers("/h2-console/**").hasRole("ADMIN")
                 // Docker/мониторинг healthcheck — без авторизации, остальной actuator только ADMIN
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/actuator/**").hasRole("ADMIN")
@@ -122,10 +124,12 @@ public class SecurityConfig {
                 .deleteCookies("JSESSIONID")
                 .permitAll()
             )
-            // Отключить CSRF для API и H2 консоли
+            // CSRF: см. browserCsrfMatcher(). Без токена — только публичный чат и
+            // страница статуса (анонимные, без сессии), вход нативных клиентов
+            // (/api/auth/**) и H2-консоль (её формы токен не умеют; она и так ADMIN).
             .csrf(csrf -> csrf
-                .ignoringRequestMatchers("/api/**", "/public/chat/**", "/public/order-status", "/h2-console/**",
-                        "/admin/backup/**")
+                .requireCsrfProtectionMatcher(browserCsrfMatcher())
+                .ignoringRequestMatchers("/public/chat/**", "/public/order-status", "/h2-console/**", "/api/auth/**")
             )
             // X-Frame-Options: SAMEORIGIN — блокирует встраивание в чужие сайты
             // (clickjacking), но не мешает H2-консоли (её внутренние фреймы —
@@ -141,6 +145,33 @@ public class SecurityConfig {
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
         return configuration.getAuthenticationManager();
+    }
+
+    private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+
+    /**
+     * Какие запросы требуют CSRF-токен.
+     * <ul>
+     *   <li>Обычные страницы и формы — все изменяющие запросы (как по умолчанию).</li>
+     *   <li>{@code /api/**} — изменяющие запросы <b>из браузера</b>. Браузер (и Electron,
+     *       и Android WebView) сам добавляет заголовки {@code Origin}/{@code Sec-Fetch-Site},
+     *       и сайт-злоумышленник не может их убрать — значит, подделать запрос от имени
+     *       вошедшего сотрудника нельзя. Веб-интерфейс шлёт токен автоматически
+     *       (перехват fetch/XHR в ui-common.js).</li>
+     *   <li>Нативные мобильные приложения таких заголовков не шлют и токен не умеют —
+     *       для них API работает как раньше (их сессию чужой сайт использовать не может:
+     *       cookie живёт внутри приложения, а не в браузере).</li>
+     * </ul>
+     * Раньше CSRF для всего /api/** был отключён — любой открытый сотрудником сайт
+     * мог отправить запрос в CRM от его имени.
+     */
+    static RequestMatcher browserCsrfMatcher() {
+        return request -> {
+            if (SAFE_METHODS.contains(request.getMethod())) return false;
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            if (!path.startsWith("/api/")) return true;
+            return request.getHeader("Origin") != null || request.getHeader("Sec-Fetch-Site") != null;
+        };
     }
 
     /**
