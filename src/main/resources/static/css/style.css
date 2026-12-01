@@ -1575,3 +1575,5 @@ a:hover { text-decoration: underline; }
 .assignee-stats th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--c-muted); font-weight: 600; }
 .device-repairs { margin: 6px 0 2px 0; padding-left: 0; list-style: none; font-size: 12.5px; }
 .device-repairs a { color: var(--c-primary); text-decoration: none; }
+
+.parts-show-more { grid-column: 1 / -1; padding: 2px 0 8px; }

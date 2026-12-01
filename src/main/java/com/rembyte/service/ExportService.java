@@ -100,6 +100,12 @@ public class ExportService {
             csv.row(a.name(), a.orders(), a.completed(), a.revenue(), a.paid());
         }
         csv.blank()
+                .row("Поступления по способам оплаты (по дате платежа)", "Платежей", "Сумма");
+        for (OrderStatistics.MethodStats m : s.getByPaymentMethod()) {
+            csv.row(m.label(), m.payments(), m.amount());
+        }
+        csv.row("Итого поступило", "", s.getPaymentsReceived());
+        csv.blank()
                 .row("Комплектующие (перепродажа)", "Значение")
                 .row("Закуплено, шт.", p.getPurchasedCount())
                 .row("Закуплено на сумму", p.getPurchasedSum())

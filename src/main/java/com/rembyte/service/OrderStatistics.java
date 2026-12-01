@@ -27,6 +27,21 @@ public class OrderStatistics {
     public record AssigneeStats(Long assigneeId, String name, long orders, long completed,
                                 BigDecimal revenue, BigDecimal paid) {}
 
+    /**
+     * Поступления за период по способу оплаты (по дате платежа, а не заказа):
+     * сколько реально пришло наличными, картой, переводом, в рассрочку.
+     */
+    public record MethodStats(String method, String label, long payments, BigDecimal amount) {}
+
+    private List<MethodStats> byPaymentMethod = new ArrayList<>();
+    private BigDecimal paymentsReceived = Money.ZERO;
+
+    public List<MethodStats> getByPaymentMethod() { return byPaymentMethod; }
+    public void setByPaymentMethod(List<MethodStats> v) { this.byPaymentMethod = v == null ? new ArrayList<>() : v; }
+    /** Всего поступило денег за период (сумма платежей по дате платежа). */
+    public BigDecimal getPaymentsReceived() { return paymentsReceived; }
+    public void setPaymentsReceived(BigDecimal v) { this.paymentsReceived = Money.nz(v); }
+
     public OrderStatistics() {}
 
     public long getTotalOrders() { return totalOrders; }

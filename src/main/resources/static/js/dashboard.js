@@ -287,6 +287,25 @@ async function refreshPeriodStats() {
     if (usedEl) usedEl.textContent = `${partsStats?.usedCount ?? 0} шт. · ${formatCurrency(partsStats?.usedSum || 0)}`;
 
     renderAssigneeStats(periodStats?.byAssignee || []);
+    renderPaymentMethodStats(periodStats?.byPaymentMethod || [], Number(periodStats?.paymentsReceived) || 0);
+}
+
+function renderPaymentMethodStats(rows, total) {
+    const tbody = document.getElementById('paymentMethodStats');
+    if (!tbody) return;
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--c-muted);text-align:left;">Платежей за период не было</td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map(r => {
+        const share = total > 0 ? Math.round((Number(r.amount) / total) * 100) : 0;
+        return `<tr>
+            <td>${escHtmlD(r.label)}</td>
+            <td>${Number(r.payments)}</td>
+            <td>${formatCurrency(r.amount)}</td>
+            <td>${share}%</td>
+        </tr>`;
+    }).join('') + `<tr><td><strong>Итого</strong></td><td></td><td><strong>${formatCurrency(total)}</strong></td><td></td></tr>`;
 }
 
 /** Выгрузить статистику за выбранный период в Excel. */
