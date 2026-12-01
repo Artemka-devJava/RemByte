@@ -49,6 +49,39 @@ docker compose up -d --build
 
 ---
 
+## HTTPS (Caddy)
+
+HTTPS включается поверх обычного `deploy/docker-compose.yml` отдельным файлом,
+чтобы не усложнять локальный запуск. Нужен Docker Compose **2.24+** (в
+`docker-compose.https.yml` используется тег `!reset`).
+
+```powershell
+Set-Location deploy
+# .env: домен с открытыми 80/443 (сертификат Let's Encrypt выпускается сам)
+#   CRM_SITE_ADDRESS=crm.example.ru
+#   CRM_TLS=admin@example.ru
+# .env: только локальная сеть (Caddy выпускает свой сертификат)
+#   CRM_SITE_ADDRESS=https://192.168.1.242
+#   CRM_TLS=internal
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+```
+
+- Порт приложения `9087` наружу больше **не публикуется** — вход только через
+  Caddy (80/443).
+- WebSocket чата (`/ws/chat/...`) проксируется автоматически.
+- Для `CRM_TLS=internal` один раз установите корневой сертификат Caddy на
+  ПК и телефоны, иначе браузер будет ругаться на самоподписанный:
+  `docker compose -f docker-compose.yml -f docker-compose.https.yml exec caddy cat /data/caddy/pki/authorities/local/root.crt`.
+- `X-Forwarded-*` приложение учитывает (`server.forward-headers-strategy=native`):
+  ссылки строятся на https, а лимит попыток на `/status` видит реальный IP
+  клиента, а не адрес контейнера Caddy.
+- Логи прокси: `docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f caddy`.
+
+Конфигурация прокси — `deploy/caddy/Caddyfile`, переменные — `deploy/.env.example`
+(раздел «HTTPS»). Диагностика и обновление — `OPERATIONS.md`.
+
+---
+
 ## Основные разделы CRM
 
 - Панель управления (дашборд)
