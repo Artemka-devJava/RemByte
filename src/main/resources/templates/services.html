@@ -98,6 +98,11 @@
           <label>Базовая цена (₽):</label>
           <input type="number" id="servicePrice" required min="0" step="100" placeholder="3500">
         </div>
+        <div class="form-group">
+          <label>Гарантия на работу, дней:</label>
+          <input type="number" id="serviceWarrantyDays" min="0" step="1" placeholder="например, 30 — пусто = без гарантии">
+          <small class="upload-hint">Подставляется в заказ по умолчанию (берётся наибольшая из услуг заказа).</small>
+        </div>
         <div class="form-group" style="display:flex;align-items:center;gap:10px;">
           <input type="checkbox" id="serviceIsActive" checked style="width:18px;height:18px;cursor:pointer;">
           <label for="serviceIsActive" style="margin:0;cursor:pointer;">Услуга активна</label>

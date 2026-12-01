@@ -1,6 +1,7 @@
 package com.rembyte.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -19,6 +20,12 @@ public class AppUser {
     @Column(nullable = false, unique = true)
     private String username;
 
+    /**
+     * Хэш пароля ({@code {bcrypt}…}). Только на запись: принимается из формы
+     * пользователя, но никогда не уходит наружу в JSON (раньше GET /api/users
+     * отдавал пароли всех пользователей).
+     */
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(nullable = false)
     private String password;
 

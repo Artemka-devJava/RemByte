@@ -21,7 +21,9 @@ public class OrderAttachment {
         VIDEO,
         FILE,
         /** Сгенерированный акт приёма оборудования в ремонт (PDF). */
-        ACT
+        ACT,
+        /** Сгенерированный гарантийный талон (PDF). */
+        WARRANTY
     }
 
     /**

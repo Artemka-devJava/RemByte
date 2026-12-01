@@ -1,34 +1,47 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
+
+import java.math.BigDecimal;
+
 public class PartsStatistics {
-    private int purchasedCount;
-    private double purchasedSum;
-    private int soldCount;
-    private double revenueSum;
-    private double profitSum;
-    private double currentBalance;
-    private double inventoryValue;
+    private long purchasedCount;
+    private BigDecimal purchasedSum = Money.ZERO;
+    private long soldCount;
+    private BigDecimal revenueSum = Money.ZERO;
+    private BigDecimal profitSum = Money.ZERO;
+    private BigDecimal currentBalance = Money.ZERO;
+    private BigDecimal inventoryValue = Money.ZERO;
+    /** Деталей передано в ремонт по заказам за период (по себестоимости). */
+    private long usedCount;
+    private BigDecimal usedSum = Money.ZERO;
 
     public PartsStatistics() {}
 
-    public int getPurchasedCount() { return purchasedCount; }
-    public void setPurchasedCount(int purchasedCount) { this.purchasedCount = purchasedCount; }
+    public long getPurchasedCount() { return purchasedCount; }
+    public void setPurchasedCount(long purchasedCount) { this.purchasedCount = purchasedCount; }
 
-    public double getPurchasedSum() { return purchasedSum; }
-    public void setPurchasedSum(double purchasedSum) { this.purchasedSum = purchasedSum; }
+    public BigDecimal getPurchasedSum() { return purchasedSum; }
+    public void setPurchasedSum(BigDecimal purchasedSum) { this.purchasedSum = Money.nz(purchasedSum); }
 
-    public int getSoldCount() { return soldCount; }
-    public void setSoldCount(int soldCount) { this.soldCount = soldCount; }
+    public long getSoldCount() { return soldCount; }
+    public void setSoldCount(long soldCount) { this.soldCount = soldCount; }
 
-    public double getRevenueSum() { return revenueSum; }
-    public void setRevenueSum(double revenueSum) { this.revenueSum = revenueSum; }
+    public BigDecimal getRevenueSum() { return revenueSum; }
+    public void setRevenueSum(BigDecimal revenueSum) { this.revenueSum = Money.nz(revenueSum); }
 
-    public double getProfitSum() { return profitSum; }
-    public void setProfitSum(double profitSum) { this.profitSum = profitSum; }
+    public BigDecimal getProfitSum() { return profitSum; }
+    public void setProfitSum(BigDecimal profitSum) { this.profitSum = Money.nz(profitSum); }
 
-    public double getCurrentBalance() { return currentBalance; }
-    public void setCurrentBalance(double currentBalance) { this.currentBalance = currentBalance; }
+    public BigDecimal getCurrentBalance() { return currentBalance; }
+    public void setCurrentBalance(BigDecimal currentBalance) { this.currentBalance = Money.nz(currentBalance); }
 
-    public double getInventoryValue() { return inventoryValue; }
-    public void setInventoryValue(double inventoryValue) { this.inventoryValue = inventoryValue; }
+    public BigDecimal getInventoryValue() { return inventoryValue; }
+    public void setInventoryValue(BigDecimal inventoryValue) { this.inventoryValue = Money.nz(inventoryValue); }
+
+    public long getUsedCount() { return usedCount; }
+    public void setUsedCount(long usedCount) { this.usedCount = usedCount; }
+
+    public BigDecimal getUsedSum() { return usedSum; }
+    public void setUsedSum(BigDecimal usedSum) { this.usedSum = Money.nz(usedSum); }
 }

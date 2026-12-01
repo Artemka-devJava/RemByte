@@ -1,5 +1,6 @@
 package com.rembyte.model;
 
+import com.rembyte.model.Money;
 import com.rembyte.repository.OrderLineRepository;
 import com.rembyte.repository.OrderRepository;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,7 @@ class OrderLinePersistenceTest {
     }
 
     private RepairService persistService(String name, double price) {
-        RepairService s = new RepairService(name, price, "Прочее");
+        RepairService s = new RepairService(name, Money.of(price), "Прочее");
         return em.persistFlushFind(s);
     }
 
@@ -46,7 +47,7 @@ class OrderLinePersistenceTest {
         OrderLine l = new OrderLine();
         l.setService(svc);
         l.setName(name);
-        l.setUnitPrice(unit);
+        l.setUnitPrice(Money.of(unit));
         l.setQuantity(qty);
         return l;
     }
@@ -67,11 +68,11 @@ class OrderLinePersistenceTest {
 
         Order reloaded = orderRepository.findById(saved.getId()).orElseThrow();
         assertThat(reloaded.getLines()).hasSize(2);
-        assertThat(reloaded.getTotalPrice()).isEqualTo(500.0 + 1200.0 * 2);
+        assertThat(reloaded.getTotalPrice()).isEqualByComparingTo(Money.of(500.0 + 1200.0 * 2));
         assertThat(reloaded.getLines().get(0).getName()).isEqualTo("Диагностика");
         assertThat(reloaded.getLines().get(0).getServiceId()).isEqualTo(svc.getId());
         assertThat(reloaded.getLines().get(1).getServiceId()).isNull();
-        assertThat(reloaded.getLines().get(1).getLineTotal()).isEqualTo(2400.0);
+        assertThat(reloaded.getLines().get(1).getLineTotal()).isEqualByComparingTo(Money.of(2400.0));
     }
 
     @Test
@@ -95,7 +96,7 @@ class OrderLinePersistenceTest {
         Order after = orderRepository.findById(saved.getId()).orElseThrow();
         assertThat(after.getLines()).hasSize(1);
         assertThat(after.getLines().get(0).getName()).isEqualTo("Позиция C");
-        assertThat(after.getTotalPrice()).isEqualTo(999.0);
+        assertThat(after.getTotalPrice()).isEqualByComparingTo(Money.of(999.0));
         assertThat(orderLineRepository.count()).isEqualTo(1);
     }
 
@@ -120,6 +121,6 @@ class OrderLinePersistenceTest {
         Order after = orderRepository.findById(saved.getId()).orElseThrow();
         assertThat(after.getLines()).hasSize(1);
         assertThat(after.getLines().get(0).getName()).isEqualTo("Оставить");
-        assertThat(after.getTotalPrice()).isEqualTo(300.0);
+        assertThat(after.getTotalPrice()).isEqualByComparingTo(Money.of(300.0));
     }
 }

@@ -14,6 +14,105 @@ function closeModal(id) {
     if (el) el.style.display = 'none';
 }
 
+// ===== Пагинация таблиц =====
+/**
+ * Панель страниц под таблицей: «« ‹ 1 … 4 5 [6] 7 8 … 20 › »», счётчик
+ * «41–60 из 137» и выбор размера страницы (20/50/100).
+ *
+ * state: { page (с 0), size, totalPages, totalElements }, shown — строк на текущей странице.
+ * handlers: { onPage(page), onSize(size) }.
+ */
+const PAGE_SIZES = [20, 50, 100];
+
+function renderPager(container, state, shown, handlers) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!state.totalElements) return;
+
+    const page = state.page;
+    const last = Math.max(0, state.totalPages - 1);
+    const from = page * state.size + 1;
+    const to = Math.min(state.totalElements, from + Math.max(shown, 1) - 1);
+
+    const btn = (label, target, opts = {}) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm ' + (opts.current ? 'btn-primary' : 'btn-secondary') + ' pager-btn';
+        b.textContent = label;
+        if (opts.title) b.title = opts.title;
+        if (opts.current) b.setAttribute('aria-current', 'page');
+        if (opts.disabled || opts.current) b.disabled = true;
+        else b.addEventListener('click', () => handlers.onPage(target));
+        return b;
+    };
+
+    const nav = document.createElement('div');
+    nav.className = 'pager-pages';
+    nav.appendChild(btn('«', 0, { disabled: page === 0, title: 'В начало' }));
+    nav.appendChild(btn('‹', page - 1, { disabled: page === 0, title: 'Назад' }));
+
+    // Окно номеров вокруг текущей страницы + первая/последняя.
+    const pages = new Set([0, last]);
+    for (let p = page - 2; p <= page + 2; p++) if (p >= 0 && p <= last) pages.add(p);
+    let prev = -1;
+    [...pages].sort((a, b) => a - b).forEach(p => {
+        if (p - prev > 1) {
+            const gap = document.createElement('span');
+            gap.className = 'pager-gap';
+            gap.textContent = '…';
+            nav.appendChild(gap);
+        }
+        nav.appendChild(btn(String(p + 1), p, { current: p === page }));
+        prev = p;
+    });
+
+    nav.appendChild(btn('›', page + 1, { disabled: page >= last, title: 'Вперёд' }));
+    nav.appendChild(btn('»', last, { disabled: page >= last, title: 'В конец' }));
+
+    const info = document.createElement('span');
+    info.className = 'pagination-info';
+    info.textContent = `${from}–${to} из ${state.totalElements}`;
+
+    const sizeLabel = document.createElement('label');
+    sizeLabel.className = 'pager-size';
+    sizeLabel.textContent = 'По ';
+    const select = document.createElement('select');
+    PAGE_SIZES.forEach(s => {
+        const o = document.createElement('option');
+        o.value = s;
+        o.textContent = s;
+        if (s === state.size) o.selected = true;
+        select.appendChild(o);
+    });
+    select.addEventListener('change', () => handlers.onSize(Number(select.value)));
+    sizeLabel.appendChild(select);
+
+    container.appendChild(nav);
+    container.appendChild(info);
+    container.appendChild(sizeLabel);
+}
+
+/** Размер страницы таблицы, запомненный в браузере (у каждой таблицы свой ключ). */
+function loadPageSize(key, fallback = 20) {
+    try {
+        const v = Number(localStorage.getItem('fixbyte-page-size:' + key));
+        return PAGE_SIZES.includes(v) ? v : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function savePageSize(key, size) {
+    try { localStorage.setItem('fixbyte-page-size:' + key, String(size)); } catch { /* приватный режим */ }
+}
+
+/** Экранирование для вставки пользовательского текста в innerHTML. */
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 // ===== Подтверждение действия (замена window.confirm) =====
 /**
  * Модалка подтверждения в стиле приложения вместо браузерного confirm().

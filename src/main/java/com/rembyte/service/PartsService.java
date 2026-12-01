@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.PartItem;
 import com.rembyte.model.PartItemPhoto;
 import com.rembyte.model.PartLot;
@@ -14,22 +15,27 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 /**
  * Учёт закупки/перепродажи комплектующих: отдельные детали и сборные лоты.
- * Отдельный домен от клиентских заказов ({@link ClientService}/{@link OrderService}) —
- * деталь не привязана к клиенту-заказчику.
+ * <p>
+ * Деталь можно поставить в ремонт по заказу клиента ({@link #useInOrder}): она
+ * уходит со склада по себестоимости (бюджет склада получает закупочную цену
+ * назад), а прибыль считается уже в заказе — так выручка не задваивается
+ * между модулями «Комплектующие» и «Заказы».
  */
 @Service
 @Transactional
 public class PartsService {
 
     private static final long MAX_PHOTO_BYTES = 15L * 1024 * 1024;
-    private static final String STATUS_IN_STOCK = "IN_STOCK";
-    private static final String STATUS_SOLD = "SOLD";
+    public static final String STATUS_IN_STOCK = "IN_STOCK";
+    public static final String STATUS_SOLD = "SOLD";
+    public static final String STATUS_USED = "USED";
 
     private final PartItemRepository itemRepository;
     private final PartLotRepository lotRepository;
@@ -60,9 +66,15 @@ public class PartsService {
         return itemRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase());
     }
 
-    /** Постраничный список по статусу — см. PartItemRepository.findByStatus. */
+    /**
+     * Постраничный список по статусу. «Продано» включает и детали, поставленные
+     * в заказы (USED) — они тоже ушли со склада.
+     */
     public Page<PartItem> getItemsPage(String status, Pageable pageable) {
         String normalized = (status == null || status.isBlank()) ? STATUS_SOLD : status.toUpperCase();
+        if (STATUS_SOLD.equals(normalized)) {
+            return itemRepository.findByStatusIn(List.of(STATUS_SOLD, STATUS_USED), pageable);
+        }
         return itemRepository.findByStatus(normalized, pageable);
     }
 
@@ -87,21 +99,69 @@ public class PartsService {
 
     public void deleteItem(Long id) {
         PartItem item = requireItem(id);
+        if (STATUS_USED.equals(item.getStatus())) {
+            throw new IllegalArgumentException("Деталь стоит в заказе — сначала уберите её из заказа");
+        }
         photoRepository.deleteByItem_Id(id);
         itemRepository.delete(item);
     }
 
-    public PartItem sellItem(Long id, Double salePrice, LocalDateTime saleDate) {
+    public PartItem sellItem(Long id, BigDecimal salePrice, LocalDateTime saleDate) {
         PartItem item = requireItem(id);
         if (item.getLot() != null) {
             throw new IllegalArgumentException(
                     "Деталь в составе лота «" + item.getLot().getTitle() + "» — продайте лот целиком");
         }
+        if (STATUS_USED.equals(item.getStatus())) {
+            throw new IllegalArgumentException("Деталь уже поставлена в заказ");
+        }
         if (salePrice == null) throw new IllegalArgumentException("Не указана цена продажи");
+        if (Money.isNegative(salePrice)) throw new IllegalArgumentException("Цена продажи не может быть отрицательной");
         item.setSalePrice(salePrice);
         item.setSaleDate(saleDate != null ? saleDate : LocalDateTime.now());
         item.setStatus(STATUS_SOLD);
         return itemRepository.save(item);
+    }
+
+    // ── Детали в заказах ───────────────────────────────────────
+
+    /**
+     * Поставить деталь в ремонт по заказу: со склада она уходит по себестоимости.
+     * @throws IllegalArgumentException если деталь не на складе или входит в лот
+     */
+    public PartItem useInOrder(Long itemId, Long orderId) {
+        PartItem item = requireItem(itemId);
+        if (STATUS_USED.equals(item.getStatus()) && orderId.equals(item.getUsedOrderId())) {
+            return item; // уже в этом заказе — идемпотентно
+        }
+        if (!STATUS_IN_STOCK.equals(item.getStatus())) {
+            throw new IllegalArgumentException("Деталь «" + item.getTitle() + "» уже не на складе");
+        }
+        if (item.getLot() != null) {
+            throw new IllegalArgumentException("Деталь «" + item.getTitle() + "» входит в лот «"
+                    + item.getLot().getTitle() + "» — сначала разберите лот");
+        }
+        item.setStatus(STATUS_USED);
+        item.setUsedOrderId(orderId);
+        item.setSaleDate(LocalDateTime.now());
+        item.setSalePrice(item.getPurchasePrice()); // передача по себестоимости
+        return itemRepository.save(item);
+    }
+
+    /** Вернуть деталь из заказа на склад (строку убрали или заказ удалили). */
+    public void releaseFromOrder(Long itemId) {
+        itemRepository.findById(itemId).ifPresent(item -> {
+            if (!STATUS_USED.equals(item.getStatus())) return;
+            item.setStatus(STATUS_IN_STOCK);
+            item.setUsedOrderId(null);
+            item.setSaleDate(null);
+            item.setSalePrice(null);
+            itemRepository.save(item);
+        });
+    }
+
+    public PartItem requireItemForOrder(Long itemId) {
+        return requireItem(itemId);
     }
 
     // ── Фото деталей ───────────────────────────────────────────
@@ -197,6 +257,9 @@ public class PartsService {
             if (item.getLot() != null && !item.getLot().getId().equals(lot.getId())) {
                 throw new IllegalArgumentException("Деталь «" + item.getTitle() + "» уже в другом лоте");
             }
+            if (STATUS_USED.equals(item.getStatus())) {
+                throw new IllegalArgumentException("Деталь «" + item.getTitle() + "» стоит в заказе");
+            }
             if (STATUS_SOLD.equals(item.getStatus()) && (item.getLot() == null || !item.getLot().getId().equals(lot.getId()))) {
                 throw new IllegalArgumentException("Деталь «" + item.getTitle() + "» уже продана");
             }
@@ -210,9 +273,10 @@ public class PartsService {
         }
     }
 
-    public PartLot sellLot(Long lotId, Double salePrice, LocalDateTime saleDate) {
+    public PartLot sellLot(Long lotId, BigDecimal salePrice, LocalDateTime saleDate) {
         PartLot lot = requireLot(lotId);
         if (salePrice == null) throw new IllegalArgumentException("Не указана цена продажи");
+        if (Money.isNegative(salePrice)) throw new IllegalArgumentException("Цена продажи не может быть отрицательной");
         List<PartItem> items = itemRepository.findByLot_Id(lotId);
         if (items.isEmpty()) throw new IllegalArgumentException("В лоте нет деталей");
 
@@ -250,7 +314,7 @@ public class PartsService {
         return budgetRepository.findById(1L).orElseGet(() -> budgetRepository.save(new PartsBudget()));
     }
 
-    public PartsBudget setStartingAmount(Double amount) {
+    public PartsBudget setStartingAmount(BigDecimal amount) {
         PartsBudget budget = getBudget();
         budget.setStartingAmount(amount);
         budget.setUpdatedAt(LocalDateTime.now());
@@ -259,69 +323,43 @@ public class PartsService {
 
     // ── Статистика ─────────────────────────────────────────────
 
-    /** Статистика за период [from, to]; null-границы = без ограничения с этой стороны. */
+    /**
+     * Статистика за период [from, to]; null-границы = без ограничения с этой стороны.
+     * Все суммы считает БД агрегатными запросами — таблицы в память не грузятся.
+     */
+    @Transactional(readOnly = true)
     public PartsStatistics getStatistics(LocalDateTime from, LocalDateTime to) {
         PartsStatistics stats = new PartsStatistics();
 
-        List<PartItem> allItems = itemRepository.findAll();
-        List<PartLot> allLots = lotRepository.findAll();
+        // Баланс и стоимость склада — всегда за всё время, независимо от периода.
+        // Деталь, ушедшая в заказ, «продана» складом по себестоимости.
+        BigDecimal balance = Money.nz(getBudget().getStartingAmount())
+                .subtract(Money.nz(itemRepository.sumPurchaseAll()))
+                .add(Money.nz(itemRepository.sumStandaloneSalesAll()))
+                .add(Money.nz(lotRepository.sumLotSalesAll()))
+                .add(Money.nz(itemRepository.sumPurchaseByStatus(STATUS_USED)));
+        stats.setCurrentBalance(balance);
+        stats.setInventoryValue(itemRepository.sumPurchaseByStatus(STATUS_IN_STOCK));
 
-        // Баланс и стоимость склада считаются всегда за всё время, независимо от периода.
-        double totalPurchasedAllTime = 0.0;
-        double totalRevenueStandaloneAllTime = 0.0;
-        double inventoryValue = 0.0;
-        for (PartItem item : allItems) {
-            double purchase = nz(item.getPurchasePrice());
-            totalPurchasedAllTime += purchase;
-            boolean sold = STATUS_SOLD.equals(item.getStatus());
-            boolean inLot = item.getLot() != null;
-            if (sold && !inLot) totalRevenueStandaloneAllTime += nz(item.getSalePrice());
-            if (!sold) inventoryValue += purchase;
-        }
-        double totalRevenueLotsAllTime = 0.0;
-        for (PartLot lot : allLots) {
-            if (STATUS_SOLD.equals(lot.getStatus())) totalRevenueLotsAllTime += nz(lot.getSalePrice());
-        }
-        double startingAmount = nz(getBudget().getStartingAmount());
-        stats.setCurrentBalance(startingAmount - totalPurchasedAllTime
-                + totalRevenueStandaloneAllTime + totalRevenueLotsAllTime);
-        stats.setInventoryValue(inventoryValue);
-
-        // Показатели за выбранный период.
         LocalDateTime periodFrom = from != null ? from : LocalDateTime.of(2000, 1, 1, 0, 0);
         LocalDateTime periodTo = to != null ? to : LocalDateTime.now();
 
-        int purchasedCount = 0;
-        double purchasedSum = 0.0;
-        for (PartItem item : allItems) {
-            if (inRange(item.getPurchaseDate(), periodFrom, periodTo)) {
-                purchasedCount++;
-                purchasedSum += nz(item.getPurchasePrice());
-            }
-        }
+        Object[] purchased = Agg.row(itemRepository.purchasedBetween(periodFrom, periodTo), 2);
+        stats.setPurchasedCount(Agg.count(purchased[0]));
+        stats.setPurchasedSum(Agg.money(purchased[1]));
 
-        int soldCount = 0;
-        double revenueSum = 0.0;
-        double profitSum = 0.0;
-        for (PartItem item : allItems) {
-            if (item.getLot() != null) continue; // учитывается через лот
-            if (!STATUS_SOLD.equals(item.getStatus()) || !inRange(item.getSaleDate(), periodFrom, periodTo)) continue;
-            soldCount++;
-            revenueSum += nz(item.getSalePrice());
-            profitSum += nz(item.getSalePrice()) - nz(item.getPurchasePrice());
-        }
-        for (PartLot lot : allLots) {
-            if (!STATUS_SOLD.equals(lot.getStatus()) || !inRange(lot.getSaleDate(), periodFrom, periodTo)) continue;
-            soldCount++;
-            revenueSum += nz(lot.getSalePrice());
-            profitSum += nz(lot.getProfit());
-        }
+        Object[] standalone = Agg.row(itemRepository.standaloneSoldBetween(periodFrom, periodTo), 3);
+        Object[] lots = Agg.row(lotRepository.lotsSoldBetween(periodFrom, periodTo), 2);
+        BigDecimal lotRevenue = Agg.money(lots[1]);
+        BigDecimal lotCost = Money.nz(itemRepository.lotCostSoldBetween(periodFrom, periodTo));
 
-        stats.setPurchasedCount(purchasedCount);
-        stats.setPurchasedSum(purchasedSum);
-        stats.setSoldCount(soldCount);
-        stats.setRevenueSum(revenueSum);
-        stats.setProfitSum(profitSum);
+        stats.setSoldCount(Agg.count(standalone[0]) + Agg.count(lots[0]));
+        stats.setRevenueSum(Agg.money(standalone[1]).add(lotRevenue));
+        stats.setProfitSum(Agg.money(standalone[2]).add(lotRevenue.subtract(lotCost)));
+
+        Object[] used = Agg.row(itemRepository.usedBetween(periodFrom, periodTo), 2);
+        stats.setUsedCount(Agg.count(used[0]));
+        stats.setUsedSum(Agg.money(used[1]));
         return stats;
     }
 
@@ -334,12 +372,6 @@ public class PartsService {
     private PartLot requireLot(Long id) {
         return lotRepository.findById(id).orElseThrow(() -> new RuntimeException("Лот не найден"));
     }
-
-    private static boolean inRange(LocalDateTime value, LocalDateTime from, LocalDateTime to) {
-        return value != null && !value.isBefore(from) && !value.isAfter(to);
-    }
-
-    private static double nz(Double v) { return v == null ? 0.0 : v; }
 
     private static String safeName(String name) {
         if (name == null || name.isBlank()) return "photo.jpg";

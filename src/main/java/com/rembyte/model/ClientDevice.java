@@ -61,4 +61,14 @@ public class ClientDevice {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    /** «Ноутбук · Lenovo T480 · S/N ABC» — для списков и заказа. */
+    @Transient
+    public String getLabel() {
+        StringBuilder sb = new StringBuilder();
+        if (kind != null && !kind.isBlank()) sb.append(kind.trim()).append(" · ");
+        sb.append(model == null ? "" : model.trim());
+        if (serialNumber != null && !serialNumber.isBlank()) sb.append(" · S/N ").append(serialNumber.trim());
+        return sb.toString();
+    }
 }

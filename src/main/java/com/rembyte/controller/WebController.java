@@ -36,6 +36,12 @@ public class WebController {
         return "dashboard";
     }
 
+    /** Публичная страница «Статус ремонта» для клиентов (без входа). */
+    @GetMapping("/status")
+    public String publicStatus() {
+        return "status";
+    }
+
     @GetMapping("/orders")
     public String orders() {
         return "orders";

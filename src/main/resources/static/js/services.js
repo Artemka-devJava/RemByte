@@ -242,6 +242,7 @@ async function editService(id) {
         document.getElementById('serviceName').value              = s.name;
         document.getElementById('serviceDescription').value       = s.description || '';
         document.getElementById('servicePrice').value             = s.basePrice;
+        document.getElementById('serviceWarrantyDays').value      = s.warrantyDays ?? '';
         const activeChk = document.getElementById('serviceIsActive');
         if (activeChk) activeChk.checked = s.isActive !== false;
 
@@ -277,7 +278,10 @@ async function submitService(event) {
         return;
     }
 
-    const payload = { name, description, category, basePrice, isActive };
+    const warrantyRaw = document.getElementById('serviceWarrantyDays').value.trim();
+    const warrantyDays = warrantyRaw === '' ? null : Math.max(0, Math.floor(Number(warrantyRaw) || 0)) || null;
+
+    const payload = { name, description, category, basePrice, isActive, warrantyDays };
 
     try {
         let res;

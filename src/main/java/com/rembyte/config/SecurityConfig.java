@@ -11,6 +11,8 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
@@ -33,6 +35,17 @@ public class SecurityConfig {
 
     public SecurityConfig(AppUserService appUserService) {
         this.appUserService = appUserService;
+    }
+
+    /**
+     * Кодировщик паролей: делегирующий, в БД хэш хранится с префиксом алгоритма
+     * ({@code {bcrypt}$2a$...}), так что смена алгоритма в будущем не ломает
+     * старые хэши. {@code static} — чтобы бин создавался без экземпляра этого
+     * конфига: иначе цикл SecurityConfig → AppUserService → PasswordEncoder.
+     */
+    @Bean
+    public static PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
     /**
@@ -64,6 +77,8 @@ public class SecurityConfig {
                 // Публичные ресурсы
                 .requestMatchers("/login", "/css/**", "/js/**", "/images/**", "/favicon.ico", "/error").permitAll()
                 .requestMatchers("/public/chat/**").permitAll()
+                // Страница «Статус ремонта» для клиентов: номер заказа + 4 цифры телефона
+                .requestMatchers("/status", "/public/order-status").permitAll()
                 // Живые уведомления чата (замена поллингу): виджет — анонимно
                 // (как и остальной публичный чат-API), панель оператора — только
                 // авторизованным ADMIN/OPERATOR (совпадает с /api/chat/**).
@@ -109,7 +124,7 @@ public class SecurityConfig {
             )
             // Отключить CSRF для API и H2 консоли
             .csrf(csrf -> csrf
-                .ignoringRequestMatchers("/api/**", "/public/chat/**", "/h2-console/**",
+                .ignoringRequestMatchers("/api/**", "/public/chat/**", "/public/order-status", "/h2-console/**",
                         "/admin/backup/**")
             )
             // X-Frame-Options: SAMEORIGIN — блокирует встраивание в чужие сайты

@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.Client;
 import com.rembyte.model.ClientDevice;
 import com.rembyte.model.Order;
@@ -137,8 +138,8 @@ class ClientServiceTest {
         ClientSummary s = service.summary(5L);
 
         assertThat(s.ordersCount()).isEqualTo(3);
-        assertThat(s.revenue()).isEqualTo(1800.0);
-        assertThat(s.debt()).isEqualTo(300.0); // only the partial order; overpaid clamps to 0
+        assertThat(s.revenue()).isEqualByComparingTo("1800");
+        assertThat(s.debt()).isEqualByComparingTo("300"); // only the partial order; overpaid clamps to 0
         assertThat(s.lastOrderAt()).isEqualTo(LocalDateTime.of(2026, 3, 1, 10, 0));
     }
 
@@ -149,8 +150,8 @@ class ClientServiceTest {
         ClientSummary s = service.summary(5L);
 
         assertThat(s.ordersCount()).isZero();
-        assertThat(s.revenue()).isZero();
-        assertThat(s.debt()).isZero();
+        assertThat(s.revenue()).isEqualByComparingTo("0");
+        assertThat(s.debt()).isEqualByComparingTo("0");
         assertThat(s.lastOrderAt()).isNull();
     }
 
@@ -236,8 +237,8 @@ class ClientServiceTest {
 
     private static Order order(double total, double paid, LocalDateTime createdAt) {
         Order o = new Order();
-        o.setTotalPrice(total);
-        o.setPaidAmount(paid);
+        o.setTotalPrice(Money.of(total));
+        o.setPaidAmount(Money.of(paid));
         o.setCreatedAt(createdAt);
         return o;
     }

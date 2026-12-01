@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.OrderLine;
 import com.rembyte.model.RepairService;
 import com.rembyte.repository.OrderLineRepository;
@@ -37,7 +38,7 @@ class RepairServiceServiceTest {
     void deleteService_detachesReferencingOrderLinesFirst() {
         OrderLine l1 = new OrderLine();
         l1.setName("снимок 1");
-        RepairService svc = new RepairService("Пайка", 1000.0, "BGA");
+        RepairService svc = new RepairService("Пайка", Money.of(1000), "BGA");
         svc.setId(3L);
         l1.setService(svc);
         when(orderLineRepository.findByService_Id(3L)).thenReturn(List.of(l1));
@@ -62,7 +63,7 @@ class RepairServiceServiceTest {
     @Test
     void updateService_missingIdThrows() {
         when(serviceRepository.findById(9L)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.updateService(9L, new RepairService("x", 1.0, "y")))
+        assertThatThrownBy(() -> service.updateService(9L, new RepairService("x", Money.of(1), "y")))
                 .isInstanceOf(RuntimeException.class);
     }
 

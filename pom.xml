@@ -7,7 +7,7 @@
 
     <groupId>com.rembyte</groupId>
     <artifactId>rembyte-crm</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
     <packaging>jar</packaging>
 
     <name>RemByte CRM - Сервис управления ремонтом ПК</name>
@@ -69,7 +69,18 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- ...existing code... -->
+        <!-- Миграции схемы БД: src/main/resources/db/migration (V1 — исходная схема 2.0.0,
+             дальше V2, V3…). Существующие базы помечаются baseline-ом без выполнения V1.
+             flyway-mysql — поддержка MySQL/MariaDB для Flyway 10+. -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+
         <!-- Validation -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

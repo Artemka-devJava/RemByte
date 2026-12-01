@@ -110,6 +110,10 @@ async function submitUser(event) {
         showNotification('Пароль обязателен при создании пользователя', 'warning');
         return;
     }
+    if (password && password.length < 6) {
+        showNotification('Пароль должен быть не короче 6 символов', 'warning');
+        return;
+    }
 
     const payload = { username, displayName, role, enabled };
     if (password) payload.password = password;

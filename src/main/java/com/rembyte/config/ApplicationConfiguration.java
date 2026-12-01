@@ -62,6 +62,8 @@ public class ApplicationConfiguration {
 
             // Пользователи
             userService.initDefaultUsers(adminUsername, adminPassword, operatorUsername, operatorPassword);
+            // Базы до 2.1 хранили пароли открытым текстом — переводим на BCrypt.
+            userService.migratePlaintextPasswords();
             System.out.println("✅ Пользователи инициализированы");
 
             // Категории услуг

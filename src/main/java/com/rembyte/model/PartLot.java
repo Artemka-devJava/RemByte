@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +29,8 @@ public class PartLot {
     @OrderBy("id ASC")
     private List<PartItem> items = new ArrayList<>();
 
-    private Double salePrice;
+    @Column(precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal salePrice;
     private LocalDateTime saleDate;
 
     @Column(nullable = false, length = 20)
@@ -51,8 +53,8 @@ public class PartLot {
 
     public List<PartItem> getItems() { return items; }
 
-    public Double getSalePrice() { return salePrice; }
-    public void setSalePrice(Double salePrice) { this.salePrice = salePrice; }
+    public BigDecimal getSalePrice() { return salePrice; }
+    public void setSalePrice(BigDecimal salePrice) { this.salePrice = Money.scale(salePrice); }
 
     public LocalDateTime getSaleDate() { return saleDate; }
     public void setSaleDate(LocalDateTime saleDate) { this.saleDate = saleDate; }
@@ -69,11 +71,10 @@ public class PartLot {
     /** Себестоимость лота — сумма цен закупки всех входящих деталей. */
     @Transient
     @JsonProperty("costTotal")
-    public Double getCostTotal() {
-        double sum = 0.0;
+    public BigDecimal getCostTotal() {
+        BigDecimal sum = Money.ZERO;
         for (PartItem item : items) {
-            Double p = item.getPurchasePrice();
-            sum += p == null ? 0.0 : p;
+            sum = sum.add(Money.nz(item.getPurchasePrice()));
         }
         return sum;
     }
@@ -81,8 +82,8 @@ public class PartLot {
     /** Прибыль лота: цена продажи минус себестоимость. null, пока лот не продан. */
     @Transient
     @JsonProperty("profit")
-    public Double getProfit() {
+    public BigDecimal getProfit() {
         if (salePrice == null) return null;
-        return salePrice - getCostTotal();
+        return Money.nz(salePrice).subtract(getCostTotal());
     }
 }

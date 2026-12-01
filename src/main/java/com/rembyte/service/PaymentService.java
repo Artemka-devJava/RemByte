@@ -1,10 +1,12 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.Payment;
 import com.rembyte.repository.PaymentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,11 +34,11 @@ public class PaymentService {
         return paymentRepository.findByPaymentDateBetween(from, to);
     }
 
-    public Double getTotalPayments(LocalDateTime from, LocalDateTime to) {
+    public BigDecimal getTotalPayments(LocalDateTime from, LocalDateTime to) {
         List<Payment> payments = paymentRepository.findByPaymentDateBetween(from, to);
         return payments.stream()
-                .mapToDouble(Payment::getAmount)
-                .sum();
+                .map(p -> Money.nz(p.getAmount()))
+                .reduce(Money.ZERO, BigDecimal::add);
     }
 }
 

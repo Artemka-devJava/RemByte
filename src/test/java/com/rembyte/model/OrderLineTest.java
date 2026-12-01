@@ -1,5 +1,6 @@
 package com.rembyte.model;
 
+import com.rembyte.model.Money;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,7 +11,7 @@ class OrderLineTest {
     void unitPriceNullBecomesZero() {
         OrderLine l = new OrderLine();
         l.setUnitPrice(null);
-        assertThat(l.getUnitPrice()).isEqualTo(0.0);
+        assertThat(l.getUnitPrice()).isEqualByComparingTo(Money.of(0.0));
     }
 
     @Test
@@ -29,9 +30,9 @@ class OrderLineTest {
     @Test
     void lineTotalIsPriceTimesQuantity() {
         OrderLine l = new OrderLine();
-        l.setUnitPrice(120.0);
+        l.setUnitPrice(Money.of(120.0));
         l.setQuantity(3);
-        assertThat(l.getLineTotal()).isEqualTo(360.0);
+        assertThat(l.getLineTotal()).isEqualByComparingTo(Money.of(360.0));
     }
 
     @Test
@@ -39,7 +40,7 @@ class OrderLineTest {
         OrderLine l = new OrderLine();
         assertThat(l.getServiceId()).isNull();
 
-        RepairService svc = new RepairService("Чистка", 500.0, "Обслуживание");
+        RepairService svc = new RepairService("Чистка", Money.of(500), "Обслуживание");
         svc.setId(9L);
         l.setService(svc);
         assertThat(l.getServiceId()).isEqualTo(9L);

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Статус ремонта</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/x-icon" href="/images/favicon.ico">
+  <style>
+    :root {
+      --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0;
+      --primary: #2563eb; --primary-hover: #1d4ed8; --ok: #15803d; --ok-bg: #dcfce7;
+      --warn: #b45309; --warn-bg: #fef3c7; --info: #1d4ed8; --info-bg: #dbeafe;
+      --bad: #b91c1c; --bad-bg: #fee2e2; --idle: #475569; --idle-bg: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220; --card: #111a2e; --text: #e2e8f0; --muted: #94a3b8; --border: #1e293b;
+        --primary: #3b82f6; --primary-hover: #60a5fa; --ok: #4ade80; --ok-bg: #14321f;
+        --warn: #fbbf24; --warn-bg: #3a2a0a; --info: #93c5fd; --info-bg: #13274a;
+        --bad: #f87171; --bad-bg: #3b1414; --idle: #cbd5e1; --idle-bg: #1e293b;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+      padding: 32px 16px;
+    }
+    .wrap { width: 100%; max-width: 460px; }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .brand img { width: 44px; height: 44px; object-fit: contain; }
+    .brand-name { font-size: 18px; font-weight: 700; }
+    .brand-sub { font-size: 13px; color: var(--muted); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 24px; box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+    }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    .lead { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 11px 12px; font-size: 16px; font-family: inherit;
+      border: 1.5px solid var(--border); border-radius: 9px; background: var(--card); color: var(--text);
+      margin-bottom: 14px;
+    }
+    input:focus { outline: none; border-color: var(--primary); }
+    .hint { font-size: 12px; color: var(--muted); margin: -8px 0 14px; }
+    button {
+      width: 100%; padding: 12px; font-size: 15px; font-weight: 600; font-family: inherit;
+      border: none; border-radius: 9px; background: var(--primary); color: #fff; cursor: pointer;
+    }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: .6; cursor: default; }
+    .error {
+      margin-top: 14px; padding: 10px 12px; border-radius: 9px;
+      background: var(--bad-bg); color: var(--bad); font-size: 14px;
+    }
+    .result { margin-top: 18px; }
+    .badge {
+      display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 14px;
+      background: var(--idle-bg); color: var(--idle);
+    }
+    .badge.s-READY { background: var(--ok-bg); color: var(--ok); }
+    .badge.s-COMPLETED { background: var(--ok-bg); color: var(--ok); }
+    .badge.s-IN_PROGRESS { background: var(--info-bg); color: var(--info); }
+    .badge.s-WAITING_FOR_PARTS { background: var(--warn-bg); color: var(--warn); }
+    .badge.s-CANCELLED { background: var(--bad-bg); color: var(--bad); }
+    .status-hint { margin: 10px 0 16px; font-size: 15px; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; }
+    dt { color: var(--muted); }
+    dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .due { font-size: 14px; margin-bottom: 14px; }
+    .due.late { color: var(--warn); }
+    .contacts { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+    .contacts a { color: var(--primary); }
+    .again { margin-top: 16px; background: transparent; color: var(--primary); border: 1.5px solid var(--border); }
+    .again:hover { background: var(--bg); }
+    footer { margin-top: 20px; font-size: 12px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <img src="/images/logo.png" alt="">
+    <div>
+      <div class="brand-name" id="brandName">Сервисный центр</div>
+      <div class="brand-sub">Статус ремонта</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <form id="lookupForm" autocomplete="on">
+      <h1>Узнать статус ремонта</h1>
+      <p class="lead">Номер заказа указан в акте приёмки.</p>
+
+      <label for="number">Номер заказа</label>
+      <input id="number" name="number" inputmode="text" placeholder="ФБ-1789206351549" required maxlength="64">
+
+      <label for="phone">Последние 4 цифры телефона</label>
+      <input id="phone" name="phone" inputmode="numeric" placeholder="4567" required maxlength="20" autocomplete="off">
+      <p class="hint">Телефон, который вы оставили при сдаче устройства.</p>
+
+      <button type="submit" id="submitBtn">Проверить</button>
+      <div id="error" class="error" hidden></div>
+    </form>
+
+    <div id="result" class="result" hidden></div>
+  </div>
+
+  <footer>Данные обновляются сразу после изменений в сервисе.</footer>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('lookupForm');
+  var errBox = document.getElementById('error');
+  var result = document.getElementById('result');
+  var btn = document.getElementById('submitBtn');
+
+  var params = new URLSearchParams(location.search);
+  if (params.get('n')) document.getElementById('number').value = params.get('n');
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function rub(v) {
+    var n = Number(v) || 0;
+    return n.toLocaleString('ru-RU', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₽';
+  }
+  function date(iso) {
+    if (!iso) return '';
+    var d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
+    return isNaN(d) ? iso : d.toLocaleDateString('ru-RU');
+  }
+  function showError(msg) {
+    errBox.textContent = msg;
+    errBox.hidden = false;
+  }
+
+  function render(s) {
+    if (s.company && s.company.name) document.getElementById('brandName').textContent = s.company.name;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var due = s.dueDate ? new Date(s.dueDate + 'T00:00:00') : null;
+    var active = ['NEW', 'IN_PROGRESS', 'WAITING_FOR_PARTS'].indexOf(s.status) >= 0;
+    var dueHtml = '';
+    if (due && active) {
+      dueHtml = '<p class="due' + (due < today ? ' late' : '') + '">'
+        + (due < today ? 'Срок готовности был ' + date(s.dueDate) + ' — уточните у мастера, пожалуйста.'
+                       : 'Ориентировочно готово к ' + date(s.dueDate) + '.')
+        + '</p>';
+    }
+    var rows = '';
+    rows += '<dt>Заказ</dt><dd>№ ' + esc(s.orderNumber) + '</dd>';
+    if (s.device) rows += '<dt>Устройство</dt><dd>' + esc(s.device) + '</dd>';
+    rows += '<dt>Принят</dt><dd>' + date(s.createdAt) + '</dd>';
+    if (Number(s.total) > 0) {
+      rows += '<dt>Стоимость</dt><dd>' + rub(s.total) + '</dd>';
+      rows += '<dt>Оплачено</dt><dd>' + rub(s.paid) + '</dd>';
+      if (Number(s.balance) > 0) rows += '<dt>К оплате</dt><dd>' + rub(s.balance) + '</dd>';
+    }
+    if (s.warrantyUntil) {
+      rows += '<dt>Гарантия</dt><dd>' + (s.warrantyActive ? 'до ' + date(s.warrantyUntil) : 'истекла ' + date(s.warrantyUntil)) + '</dd>';
+    }
+    var c = s.company || {};
+    var contacts = '';
+    if (c.phone || c.address) {
+      contacts = '<div class="contacts">'
+        + (c.phone ? 'Телефон: <a href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a>' : '')
+        + (c.phone && c.address ? '<br>' : '')
+        + (c.address ? esc(c.address) : '')
+        + '</div>';
+    }
+    result.innerHTML =
+      '<span class="badge s-' + esc(s.status) + '">' + esc(s.statusLabel) + '</span>'
+      + '<p class="status-hint">' + esc(s.statusHint) + '</p>'
+      + dueHtml
+      + '<dl>' + rows + '</dl>'
+      + contacts
+      + '<button type="button" class="again" id="againBtn">Проверить другой заказ</button>';
+    form.hidden = true;
+    result.hidden = false;
+    document.getElementById('againBtn').addEventListener('click', function () {
+      result.hidden = true;
+      form.hidden = false;
+      document.getElementById('phone').value = '';
+      document.getElementById('number').focus();
+    });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errBox.hidden = true;
+    var number = document.getElementById('number').value.trim();
+    var phone = document.getElementById('phone').value.trim();
+    if (phone.replace(/\D/g, '').length < 4) { showError('Введите последние 4 цифры телефона.'); return; }
+    btn.disabled = true;
+    fetch('/public/order-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number: number, phone: phone })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (res) {
+      if (res.ok) render(res.data);
+      else showError(res.data && res.data.error ? res.data.error : 'Не удалось проверить статус. Попробуйте позже.');
+    }).catch(function () {
+      showError('Нет связи с сервером. Попробуйте позже.');
+    }).then(function () { btn.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

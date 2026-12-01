@@ -5,7 +5,7 @@
 const TYPE_LABEL = { INDIVIDUAL: 'Физлицо', COMPANY: 'Организация' };
 
 // Состояние серверной пагинации/фильтра/сортировки таблицы клиентов
-const clientsPage = { page: 0, size: 20, totalPages: 0, totalElements: 0, mode: 'active', q: '', sort: 'name', dir: 'asc' };
+const clientsPage = { page: 0, size: loadPageSize('clients'), totalPages: 0, totalElements: 0, mode: 'active', q: '', sort: 'name', dir: 'asc' };
 
 document.addEventListener('DOMContentLoaded', () => {
     loadClients();
@@ -59,24 +59,23 @@ function updateClientsSortArrows() {
 }
 
 function renderClientsPagination(pageItemCount) {
-    const el = document.getElementById('clientsPagination');
-    if (!el) return;
+    renderPager(document.getElementById('clientsPagination'), clientsPage, pageItemCount, {
+        onPage: goToClientsPage,
+        onSize: (size) => {
+            clientsPage.size = size;
+            clientsPage.page = 0;
+            savePageSize('clients', size);
+            loadClients();
+        }
+    });
+}
 
-    if (clientsPage.totalElements === 0) {
-        el.innerHTML = '';
-        return;
-    }
-
-    const from = clientsPage.page * clientsPage.size + 1;
-    const to = Math.min(clientsPage.totalElements, from + pageItemCount - 1);
-    const hasPrev = clientsPage.page > 0;
-    const hasNext = clientsPage.page + 1 < clientsPage.totalPages;
-
-    el.innerHTML = `
-        <button class="btn btn-sm btn-secondary" ${hasPrev ? '' : 'disabled'} onclick="goToClientsPage(${clientsPage.page - 1})">← Назад</button>
-        <span class="pagination-info">${from}–${to} из ${clientsPage.totalElements}</span>
-        <button class="btn btn-sm btn-secondary" ${hasNext ? '' : 'disabled'} onclick="goToClientsPage(${clientsPage.page + 1})">Вперёд →</button>
-    `;
+/** Выгрузить клиентов под текущим фильтром в Excel (с числом заказов, оборотом и долгом). */
+function exportClients() {
+    window.location.href = ClientAPI.exportUrl({
+        mode: document.getElementById('filterMode')?.value || 'active',
+        q: clientsPage.q
+    });
 }
 
 function goToClientsPage(page) {

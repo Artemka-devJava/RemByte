@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.Client;
 import com.rembyte.model.CompanySettings;
 import com.rembyte.model.Order;
@@ -48,7 +49,7 @@ class AcceptanceActServiceTest {
         Client c = new Client("Иван Петров", "+79990001122");
         Order o = new Order("ФБ-12345", c);
         o.setDeviceDescription("Ноутбук Lenovo IdeaPad, не включается");
-        o.setTotalPrice(3500.0);
+        o.setTotalPrice(Money.of(3500.0));
         return o;
     }
 
@@ -64,7 +65,7 @@ class AcceptanceActServiceTest {
     @Test
     void render_worksWhenPriceIsZeroAndDeviceMissing() {
         Order o = new Order("ФБ-1", new Client("Клиент", "+70000000000"));
-        o.setTotalPrice(0.0);
+        o.setTotalPrice(Money.of(0.0));
 
         byte[] pdf = service.render(o);
 

@@ -3,6 +3,7 @@ package com.rembyte.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
@@ -21,8 +22,8 @@ public class Payment {
     @JoinColumn(name = "order_id", nullable = false)
     private Order order;
 
-    @Column(nullable = false)
-    private Double amount;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -34,9 +35,9 @@ public class Payment {
     private LocalDateTime paymentDate = LocalDateTime.now();
 
     public Payment() {}
-    public Payment(Order order, Double amount) {
+    public Payment(Order order, BigDecimal amount) {
         this.order = order;
-        this.amount = amount;
+        this.amount = Money.scale(amount);
     }
 
     public Long getId() { return id; }
@@ -45,8 +46,8 @@ public class Payment {
     public Order getOrder() { return order; }
     public void setOrder(Order order) { this.order = order; }
 
-    public Double getAmount() { return amount; }
-    public void setAmount(Double amount) { this.amount = amount; }
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = Money.scale(amount); }
 
     public PaymentMethod getMethod() { return method; }
     public void setMethod(PaymentMethod method) { this.method = method; }
