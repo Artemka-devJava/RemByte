@@ -3,6 +3,59 @@
  * fragments/common-scripts.html (uiBase).
  */
 
+// ===== CSRF-токен ко всем изменяющим запросам на свой сервер =====
+// Сервер требует токен для POST/PUT/DELETE из браузера (см. SecurityConfig.browserCsrfMatcher).
+// Чтобы не править каждый вызов, перехватываем fetch и XMLHttpRequest: токен из
+// <meta name="_csrf"> добавляется сам, если запрос идёт на этот же сайт.
+(function installCsrfHeader() {
+    const SAFE = /^(GET|HEAD|OPTIONS|TRACE)$/i;
+    const token = () => document.querySelector('meta[name="_csrf"]')?.getAttribute('content') || '';
+    const headerName = () => document.querySelector('meta[name="_csrf_header_name"]')?.getAttribute('content') || 'X-CSRF-TOKEN';
+    const sameOrigin = (url) => {
+        try { return new URL(url, window.location.href).origin === window.location.origin; } catch { return false; }
+    };
+
+    if (window.fetch && !window.fetch.__csrfPatched) {
+        const originalFetch = window.fetch.bind(window);
+        const patched = function (input, init) {
+            init = init || {};
+            const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+            const method = init.method || (isRequest ? input.method : 'GET');
+            const url = isRequest ? input.url : String(input);
+            const t = token();
+            if (t && !SAFE.test(method) && sameOrigin(url)) {
+                const headers = new Headers(init.headers || (isRequest ? input.headers : undefined));
+                if (!headers.has(headerName())) headers.set(headerName(), t);
+                init = Object.assign({}, init, { headers });
+            }
+            return originalFetch(input, init);
+        };
+        patched.__csrfPatched = true;
+        window.fetch = patched;
+    }
+
+    if (window.XMLHttpRequest && !XMLHttpRequest.prototype.__csrfPatched) {
+        const open = XMLHttpRequest.prototype.open;
+        const send = XMLHttpRequest.prototype.send;
+        const setHeader = XMLHttpRequest.prototype.setRequestHeader;
+        XMLHttpRequest.prototype.open = function (method, url) {
+            this.__needsCsrf = !SAFE.test(method) && sameOrigin(url);
+            this.__csrfSet = false;
+            return open.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.setRequestHeader = function (name) {
+            if (String(name).toLowerCase() === headerName().toLowerCase()) this.__csrfSet = true;
+            return setHeader.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+            const t = token();
+            if (this.__needsCsrf && !this.__csrfSet && t) setHeader.call(this, headerName(), t);
+            return send.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.__csrfPatched = true;
+    }
+})();
+
 // ===== Модалки: открыть/закрыть по id =====
 // Единая реализация вместо копий на отдельных страницах.
 function openModal(id) {
@@ -165,4 +218,13 @@ function confirmAction(message, options) {
         modal.style.display = 'block';
         okBtn.focus();
     });
+}
+
+/**
+ * Строковый аргумент для inline-обработчика: onclick="fn(${jsArg(title)})".
+ * JSON-строка (кавычки, апострофы, обратные слэши экранированы для JS) плюс
+ * HTML-экранирование для атрибута — название вида «Mother's "board"» ничего не ломает.
+ */
+function jsArg(value) {
+    return escapeHtml(JSON.stringify(String(value ?? '')));
 }

@@ -105,7 +105,7 @@ function populateCategoryOptions(items) {
 
 // Пагинация для «🔴 Продано» — единственный список на этой странице, который
 // растёт неограниченно (проданное не архивируется/не чистится).
-const soldItemsPage = { page: 0, size: 20, totalPages: 0, totalElements: 0 };
+const soldItemsPage = { page: 0, size: loadPageSize('parts-sold'), totalPages: 0, totalElements: 0 };
 
 async function renderItemsGrouped() {
     const categoryFilter = document.getElementById('itemCategoryFilter').value;
@@ -140,10 +140,19 @@ async function renderItemsGrouped() {
         return a.localeCompare(b, 'ru');
     });
 
-    let html = sortedCats.map(cat => `
-        <div class="parts-category-header">${escHtml(cat)}<span class="parts-category-count">${groups.get(cat).length}</span></div>
-        ${groups.get(cat).map(renderItemCard).join('')}
-    `).join('');
+    // В каждой категории сначала первые STOCK_PREVIEW деталей и «Показать ещё» —
+    // обычная пагинация разбила бы группировку по категориям.
+    let html = sortedCats.map(cat => {
+        const list = groups.get(cat);
+        const expanded = expandedStockCategories.has(cat);
+        const shown = expanded ? list : list.slice(0, STOCK_PREVIEW);
+        const rest = list.length - shown.length;
+        return `
+        <div class="parts-category-header">${escHtml(cat)}<span class="parts-category-count">${list.length}</span></div>
+        ${shown.map(renderItemCard).join('')}
+        ${rest > 0 ? `<div class="parts-show-more"><button type="button" class="btn btn-sm btn-secondary"
+            onclick="expandStockCategory(${jsArg(cat)})">Показать ещё ${rest}</button></div>` : ''}`;
+    }).join('');
 
     // Тут — только превью последних 20 (allItemsCache и так уже полный список,
     // но не рендерим его целиком без ограничения). Вся история — в отдельном
@@ -162,6 +171,15 @@ async function renderItemsGrouped() {
     }
 
     grid.innerHTML = html;
+}
+
+/** Сколько деталей категории показывать сразу (остальное — по кнопке). */
+const STOCK_PREVIEW = 12;
+const expandedStockCategories = new Set();
+
+function expandStockCategory(cat) {
+    expandedStockCategories.add(cat);
+    renderItemsGrouped();
 }
 
 function selectSoldCategory() {
@@ -189,20 +207,14 @@ async function loadSoldItemsPage(page) {
 }
 
 function renderSoldItemsPagination(pageItemCount) {
-    const el = document.getElementById('soldItemsPagination');
-    if (!el) return;
-    if (soldItemsPage.totalElements === 0) { el.innerHTML = ''; return; }
-
-    const from = soldItemsPage.page * soldItemsPage.size + 1;
-    const to = Math.min(soldItemsPage.totalElements, from + pageItemCount - 1);
-    const hasPrev = soldItemsPage.page > 0;
-    const hasNext = soldItemsPage.page + 1 < soldItemsPage.totalPages;
-
-    el.innerHTML = `
-        <button class="btn btn-sm btn-secondary" ${hasPrev ? '' : 'disabled'} onclick="loadSoldItemsPage(${soldItemsPage.page - 1})">← Назад</button>
-        <span class="pagination-info">${from}–${to} из ${soldItemsPage.totalElements}</span>
-        <button class="btn btn-sm btn-secondary" ${hasNext ? '' : 'disabled'} onclick="loadSoldItemsPage(${soldItemsPage.page + 1})">Вперёд →</button>
-    `;
+    renderPager(document.getElementById('soldItemsPagination'), soldItemsPage, pageItemCount, {
+        onPage: loadSoldItemsPage,
+        onSize: (size) => {
+            soldItemsPage.size = size;
+            savePageSize('parts-sold', size);
+            loadSoldItemsPage(0);
+        }
+    });
 }
 
 function clearSoldItemsPagination() {
@@ -231,8 +243,8 @@ function renderItemCard(item) {
         </div>
         <div class="card-actions" onclick="event.stopPropagation();">
             ${canSelect ? `<label class="checkbox-select"><input type="checkbox" onchange="toggleSelect(${item.id}, this.checked)"> в лот</label>` : ''}
-            <button class="btn btn-sm btn-secondary" onclick="openItemPhotos(${item.id}, '${escHtml(item.title)}')">📷 Фото</button>
-            ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('item', ${item.id}, '${escHtml(item.title)}')">Продано</button>` : ''}
+            <button class="btn btn-sm btn-secondary" onclick="openItemPhotos(${item.id}, ${jsArg(item.title)})">📷 Фото</button>
+            ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('item', ${item.id}, ${jsArg(item.title)})">Продано</button>` : ''}
             ${item.status === 'IN_STOCK' && !item.lotId ? `<button class="btn btn-sm btn-danger" onclick="deleteItem(${item.id})">Удалить</button>` : ''}
         </div>
     </div>`;
@@ -436,7 +448,7 @@ async function loadLots() {
             ${soldBlock}
             <div class="card-actions">
                 ${canSell ? `<button class="btn btn-sm btn-secondary" onclick="openEditLotModal(${lot.id})">✏️ Переименовать</button>` : ''}
-                ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, '${escHtml(lot.title)}')">Продано</button>` : ''}
+                ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, ${jsArg(lot.title)})">Продано</button>` : ''}
                 ${canSell ? `<button class="btn btn-sm btn-danger" onclick="disbandLot(${lot.id})">Разобрать</button>` : ''}
             </div>
         </div>`;
