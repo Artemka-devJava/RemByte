@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Тесты (JDK 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # setup-java сам пишет ~/.m2/toolchains.xml — pom требует toolchain JDK 17.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: mvn verify
+        run: mvn -B -ntp verify
+
+      - name: Отчёты тестов при падении
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
+
+  migrations:
+    name: Миграции на MariaDB 11.4 (prod-профиль)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root
+          MARIADB_DATABASE: rembyte
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Сборка jar
+        run: mvn -B -ntp -DskipTests package
+
+      # Пустая база → Flyway V1+V2… → Hibernate validate. Если сущность изменили,
+      # а миграцию не написали, приложение не стартует и job падает.
+      - name: Запуск на пустой базе (prod, ddl-auto=validate)
+        env:
+          SPRING_PROFILES_ACTIVE: prod
+          MARIADB_URL: jdbc:mariadb://127.0.0.1:3306/rembyte?useUnicode=true&characterEncoding=UTF-8
+          MARIADB_USERNAME: root
+          MARIADB_PASSWORD: ci-root
+          FIXBYTE_ADMIN_USERNAME: admin
+          FIXBYTE_ADMIN_PASSWORD: ci-admin-pass
+          FIXBYTE_OPERATOR_USERNAME: operator
+          FIXBYTE_OPERATOR_PASSWORD: ci-operator-pass
+          FIXBYTE_UPLOAD_MIGRATION_ENABLED: 'false'
+        run: |
+          JAR=$(ls target/rembyte-crm-*.jar | grep -v original | head -n1)
+          java -jar "$JAR" --server.port=19087 > app.log 2>&1 &
+          for i in $(seq 1 90); do
+            if grep -q 'Started RemByteApplication' app.log; then echo "started after ${i}s"; break; fi
+            if grep -qE 'APPLICATION FAILED|Application run failed' app.log; then break; fi
+            sleep 1
+          done
+          grep -E 'Flyway|Successfully applied|validated' app.log || true
+          grep -q 'Started RemByteApplication' app.log || { echo '::error::Приложение не стартовало'; tail -n 80 app.log; exit 1; }
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:19087/actuator/health)
+          test "$code" = 200 || { echo "::error::health -> $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"ci-admin-pass"}' http://localhost:19087/api/auth/login)
+          test "$code" = 200 || { echo "::error::login -> $code"; exit 1; }
+          echo "health и вход — OK"
+
+      - name: Лог приложения при падении
+        if: failure()
+        run: tail -n 200 app.log || true
