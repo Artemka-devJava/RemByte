@@ -7,7 +7,7 @@
 
     <groupId>com.rembyte</groupId>
     <artifactId>rembyte-crm</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
     <packaging>jar</packaging>
 
     <name>RemByte CRM - Сервис управления ремонтом ПК</name>
@@ -25,6 +25,9 @@
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Spring Boot 3.5 тянет Flyway 11.7.2, который не знает MariaDB 11.4
+             («upgrade recommended»). Последняя 11.x совместима с автоконфигурацией Boot. -->
+        <flyway.version>11.20.3</flyway.version>
     </properties>
 
     <dependencies>
