@@ -26,9 +26,14 @@ public class WebController {
         return "login";
     }
 
+    /**
+     * Корень сайта ведёт на панель управления. Раньше здесь была отдельная
+     * страница-заставка «Главная» с теми же счётчиками, что и на панели (и
+     * загрузкой всех клиентов и заказов ради четырёх цифр) — убрана в 2.2.
+     */
     @GetMapping("/")
     public String index() {
-        return "index";
+        return "redirect:/dashboard";
     }
 
     @GetMapping("/dashboard")
