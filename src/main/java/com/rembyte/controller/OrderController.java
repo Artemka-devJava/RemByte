@@ -1,5 +1,8 @@
 package com.rembyte.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rembyte.model.Order;
 import com.rembyte.model.OrderEvent;
 import com.rembyte.model.OrderLine;
@@ -20,13 +23,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -41,17 +47,20 @@ public class OrderController {
     private final AcceptanceActService acceptanceActService;
     private final WarrantyCardService warrantyCardService;
     private final AppUserService userService;
+    private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService,
                           FileStorageService fileStorageService,
                           AcceptanceActService acceptanceActService,
                           WarrantyCardService warrantyCardService,
-                          AppUserService userService) {
+                          AppUserService userService,
+                          ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.fileStorageService = fileStorageService;
         this.acceptanceActService = acceptanceActService;
         this.warrantyCardService = warrantyCardService;
         this.userService = userService;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping
@@ -102,9 +111,24 @@ public class OrderController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * Частичное обновление: меняются только поля, присланные в JSON. Веб-форма
+     * шлёт все поля; мобильные приложения — только заметки, описание и строки,
+     * и их правка не должна стирать мастера, срок, устройство и гарантию.
+     */
     @PutMapping("/{id}")
-    public ResponseEntity<?> updateOrder(@PathVariable Long id, @RequestBody Order orderData) {
-        return handle(() -> ResponseEntity.ok(orderService.updateOrder(id, orderData)));
+    public ResponseEntity<?> updateOrder(@PathVariable Long id, @RequestBody JsonNode body) {
+        return handle(() -> {
+            Order orderData;
+            try {
+                orderData = objectMapper.treeToValue(body, Order.class);
+            } catch (JsonProcessingException e) {
+                throw new IllegalArgumentException("Некорректные данные заказа: " + e.getOriginalMessage());
+            }
+            Set<String> present = new HashSet<>();
+            body.fieldNames().forEachRemaining(present::add);
+            return ResponseEntity.ok(orderService.updateOrder(id, orderData, present));
+        });
     }
 
     @PutMapping("/{id}/status")
@@ -141,6 +165,8 @@ public class OrderController {
         return ResponseEntity.ok(orderService.getPayments(id));
     }
 
+    /** Удаление платежа меняет деньги задним числом — только администратору. */
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}/payments/{paymentId}")
     public ResponseEntity<?> deletePayment(@PathVariable Long id, @PathVariable Long paymentId) {
         return handle(() -> ResponseEntity.ok(orderService.deletePayment(id, paymentId)));
@@ -219,6 +245,8 @@ public class OrderController {
         return ResponseEntity.ok(orderService.getStatistics(from, to));
     }
 
+    /** Удаление заказа (с платежами и историей) — только администратору. */
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteOrder(@PathVariable Long id) {
         orderService.deleteOrder(id);

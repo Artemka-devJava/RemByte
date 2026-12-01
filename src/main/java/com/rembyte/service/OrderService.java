@@ -159,11 +159,27 @@ public class OrderService {
         return orderRepository.findByOrderNumber(orderNumber);
     }
 
+    /** Поля заказа, которые меняет {@link #updateOrder}. */
+    public static final Set<String> EDITABLE_FIELDS = Set.of(
+            "deviceDescription", "notes", "materialCost", "assigneeId", "dueDate",
+            "deviceId", "warrantyDays", "lines");
+
+    /**
+     * Обновить заказ целиком (все редактируемые поля — как в форме веб-CRM).
+     */
+    public Order updateOrder(Long id, Order data) {
+        return updateOrder(id, data, EDITABLE_FIELDS);
+    }
+
     /**
      * Обновить заказ: описание, заметки, расходники, состав, мастер, срок,
      * устройство, гарантия. Статус и оплата не трогаются — для них отдельные операции.
+     * <p>
+     * Меняются только поля из {@code present} (пришедшие в JSON запроса): мобильные
+     * приложения шлют лишь заметки, описание и строки — без этого правка заказа с
+     * телефона стирала бы мастера, срок, устройство, гарантию и расходники.
      */
-    public Order updateOrder(Long id, Order data) {
+    public Order updateOrder(Long id, Order data, Set<String> present) {
         Order order = requireOrder(id);
 
         String oldDescription = order.getDeviceDescription();
@@ -177,14 +193,14 @@ public class OrderService {
         Integer oldWarranty = order.getWarrantyDays();
         Set<Long> partsBefore = partIds(order);
 
-        order.setDeviceDescription(data.getDeviceDescription());
-        order.setNotes(data.getNotes());
-        order.setMaterialCost(data.getMaterialCost());
-        order.setAssignee(resolveAssignee(data.getAssigneeId()));
-        order.setDueDate(data.getDueDate());
-        order.setDevice(resolveDevice(order, data.getDeviceId()));
-        order.setWarrantyDays(data.getWarrantyDays());
-        applyLines(order, new ArrayList<>(data.getLines()), order.getId());
+        if (present.contains("deviceDescription")) order.setDeviceDescription(data.getDeviceDescription());
+        if (present.contains("notes")) order.setNotes(data.getNotes());
+        if (present.contains("materialCost")) order.setMaterialCost(data.getMaterialCost());
+        if (present.contains("assigneeId")) order.setAssignee(resolveAssignee(data.getAssigneeId()));
+        if (present.contains("dueDate")) order.setDueDate(data.getDueDate());
+        if (present.contains("deviceId")) order.setDevice(resolveDevice(order, data.getDeviceId()));
+        if (present.contains("warrantyDays")) order.setWarrantyDays(data.getWarrantyDays());
+        if (present.contains("lines")) applyLines(order, new ArrayList<>(data.getLines()), order.getId());
         order.setUpdatedAt(LocalDateTime.now());
 
         Order saved = orderRepository.save(order);
@@ -421,6 +437,20 @@ public class OrderService {
         }
         byAssignee.sort((a, b) -> b.revenue().compareTo(a.revenue()));
         stats.setByAssignee(byAssignee);
+
+        List<OrderStatistics.MethodStats> byMethod = new ArrayList<>();
+        BigDecimal received = Money.ZERO;
+        for (Object[] r : paymentRepository.totalsByMethod(from, to)) {
+            PaymentMethod m = r[0] instanceof PaymentMethod pm ? pm : PaymentMethod.valueOf(String.valueOf(r[0]));
+            BigDecimal amount = Agg.money(r[2]);
+            received = received.add(amount);
+            String label = METHOD_LABELS.getOrDefault(m, m.name());
+            byMethod.add(new OrderStatistics.MethodStats(m.name(),
+                    Character.toUpperCase(label.charAt(0)) + label.substring(1), Agg.count(r[1]), amount));
+        }
+        byMethod.sort((a, b) -> b.amount().compareTo(a.amount()));
+        stats.setByPaymentMethod(byMethod);
+        stats.setPaymentsReceived(received);
         return stats;
     }
 
