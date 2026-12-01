@@ -1,5 +1,6 @@
 package com.rembyte.repository;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.PartItem;
 import com.rembyte.model.PartLot;
 import org.junit.jupiter.api.Test;
@@ -75,12 +76,12 @@ class PartItemLazyLoadingTest {
         em.persist(lot);
         PartItem a = new PartItem();
         a.setTitle("A");
-        a.setPurchasePrice(100.0);
+        a.setPurchasePrice(Money.of(100.0));
         a.setLot(lot);
         em.persist(a);
         PartItem b = new PartItem();
         b.setTitle("B");
-        b.setPurchasePrice(50.0);
+        b.setPurchasePrice(Money.of(50.0));
         b.setLot(lot);
         em.persist(b);
         em.flush();
@@ -92,7 +93,7 @@ class PartItemLazyLoadingTest {
         // ровно один лот в списке (не по разу на каждую входящую деталь — see DISTINCT в @Query)
         assertThat(lots).hasSize(1);
         assertThat(lots.get(0).getItems()).hasSize(2);
-        assertThat(lots.get(0).getCostTotal()).isEqualTo(150.0);
+        assertThat(lots.get(0).getCostTotal()).isEqualByComparingTo(Money.of(150.0));
     }
 
     @Test
@@ -101,7 +102,7 @@ class PartItemLazyLoadingTest {
         em.persist(lot);
         PartItem item = new PartItem();
         item.setTitle("A");
-        item.setPurchasePrice(100.0);
+        item.setPurchasePrice(Money.of(100.0));
         item.setLot(lot);
         em.persist(item);
         em.flush();
@@ -113,6 +114,6 @@ class PartItemLazyLoadingTest {
 
         assertThat(found).isPresent();
         assertThat(found.get().getItems()).hasSize(1);
-        assertThat(found.get().getCostTotal()).isEqualTo(100.0);
+        assertThat(found.get().getCostTotal()).isEqualByComparingTo(Money.of(100.0));
     }
 }

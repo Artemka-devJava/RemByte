@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.Order;
 import com.rembyte.model.Payment;
 import com.rembyte.repository.PaymentRepository;
@@ -25,12 +26,12 @@ class PaymentServiceTest {
         PaymentService service = new PaymentService(paymentRepository);
         Order order = new Order();
         when(paymentRepository.findByPaymentDateBetween(any(), any()))
-                .thenReturn(List.of(new Payment(order, 100.0), new Payment(order, 250.5), new Payment(order, 0.0)));
+                .thenReturn(List.of(new Payment(order, Money.of(100.0)), new Payment(order, Money.of(250.5)), new Payment(order, Money.of(0.0))));
 
-        double total = service.getTotalPayments(
+        java.math.BigDecimal total = service.getTotalPayments(
                 LocalDateTime.of(2026, 1, 1, 0, 0), LocalDateTime.of(2026, 12, 31, 23, 59));
 
-        assertThat(total).isEqualTo(350.5);
+        assertThat(total).isEqualByComparingTo("350.50");
     }
 
     @Test
@@ -39,6 +40,6 @@ class PaymentServiceTest {
         when(paymentRepository.findByPaymentDateBetween(any(), any())).thenReturn(List.of());
 
         assertThat(service.getTotalPayments(LocalDateTime.now().minusDays(1), LocalDateTime.now()))
-                .isEqualTo(0.0);
+                .isEqualByComparingTo("0");
     }
 }

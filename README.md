@@ -1,4 +1,4 @@
-# FixByte CRM v2.0.0
+# FixByte CRM v2.2.0
 
 FixByte CRM — веб-система для сервиса ремонта ПК/ноутбуков: клиенты, заказы, услуги, канбан, чат, вложения, плагины, бэкапы и desktop-клиент.
 
@@ -49,6 +49,39 @@ docker compose up -d --build
 
 ---
 
+## HTTPS (Caddy)
+
+HTTPS включается поверх обычного `deploy/docker-compose.yml` отдельным файлом,
+чтобы не усложнять локальный запуск. Нужен Docker Compose **2.24+** (в
+`docker-compose.https.yml` используется тег `!reset`).
+
+```powershell
+Set-Location deploy
+# .env: домен с открытыми 80/443 (сертификат Let's Encrypt выпускается сам)
+#   CRM_SITE_ADDRESS=crm.example.ru
+#   CRM_TLS=admin@example.ru
+# .env: только локальная сеть (Caddy выпускает свой сертификат)
+#   CRM_SITE_ADDRESS=https://192.168.1.242
+#   CRM_TLS=internal
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+```
+
+- Порт приложения `9087` наружу больше **не публикуется** — вход только через
+  Caddy (80/443).
+- WebSocket чата (`/ws/chat/...`) проксируется автоматически.
+- Для `CRM_TLS=internal` один раз установите корневой сертификат Caddy на
+  ПК и телефоны, иначе браузер будет ругаться на самоподписанный:
+  `docker compose -f docker-compose.yml -f docker-compose.https.yml exec caddy cat /data/caddy/pki/authorities/local/root.crt`.
+- `X-Forwarded-*` приложение учитывает (`server.forward-headers-strategy=native`):
+  ссылки строятся на https, а лимит попыток на `/status` видит реальный IP
+  клиента, а не адрес контейнера Caddy.
+- Логи прокси: `docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f caddy`.
+
+Конфигурация прокси — `deploy/caddy/Caddyfile`, переменные — `deploy/.env.example`
+(раздел «HTTPS»). Диагностика и обновление — `OPERATIONS.md`.
+
+---
+
 ## Основные разделы CRM
 
 - Панель управления (дашборд)
@@ -66,12 +99,24 @@ docker compose up -d --build
 
 Логины и пароли настраиваются через переменные окружения (`.env`) и/или Spring properties.
 
+Файлы с настоящими паролями (`.env`, `.env.docker`, `deploy/.env`) в git **не
+хранятся** — скопируйте образец и впишите свои значения:
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item .env.docker.example .env.docker
+```
+
 Минимум проверьте:
 
 - `FIXBYTE_ADMIN_USERNAME`
 - `FIXBYTE_ADMIN_PASSWORD`
 - `FIXBYTE_OPERATOR_USERNAME`
 - `FIXBYTE_OPERATOR_PASSWORD`
+
+Пароли из окружения используются только для создания первых пользователей на
+пустой базе. В БД они хранятся как BCrypt-хэш; дальше пароли меняются в
+разделе «Пользователи» (не короче 6 символов).
 
 Пример конфигурации и рекомендации по prod-настройкам: `OPERATIONS.md`.
 
@@ -99,7 +144,7 @@ docker compose up -d --build
 
 ## Версия
 
-Текущая версия проекта: **2.0.0**. Версия зашита в `pom.xml`
+Текущая версия проекта: **2.2.0**. Версия зашита в `pom.xml`
 (`<version>`), при `mvn package` попадает в `META-INF/build-info.properties`
 и показывается в веб-интерфейсе (низ бокового меню и страница входа) — так
 всегда видно, какая сборка реально запущена на сервере.

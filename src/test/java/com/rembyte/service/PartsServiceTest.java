@@ -1,5 +1,6 @@
 package com.rembyte.service;
 
+import com.rembyte.model.Money;
 import com.rembyte.model.PartItem;
 import com.rembyte.model.PartLot;
 import com.rembyte.model.PartsBudget;
@@ -67,10 +68,10 @@ class PartsServiceTest {
     void sellItem_setsSoldStatusAndDefaultsDateToNow() {
         item(1L, "IN_STOCK");
 
-        PartItem sold = service.sellItem(1L, 1500.0, null);
+        PartItem sold = service.sellItem(1L, Money.of(1500), null);
 
         assertThat(sold.getStatus()).isEqualTo("SOLD");
-        assertThat(sold.getSalePrice()).isEqualTo(1500.0);
+        assertThat(sold.getSalePrice()).isEqualByComparingTo(Money.of(1500.0));
         assertThat(sold.getSaleDate()).isNotNull();
     }
 
@@ -88,7 +89,7 @@ class PartsServiceTest {
         lot.setId(3L);
         it.setLot(lot);
 
-        assertThatThrownBy(() -> service.sellItem(1L, 1000.0, null))
+        assertThatThrownBy(() -> service.sellItem(1L, Money.of(1000), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("лот");
     }
@@ -149,10 +150,10 @@ class PartsServiceTest {
         when(itemRepository.findByLot_Id(5L)).thenReturn(List.of(a, b));
 
         LocalDateTime when = LocalDateTime.of(2026, 5, 1, 12, 0);
-        PartLot sold = service.sellLot(5L, 9000.0, when);
+        PartLot sold = service.sellLot(5L, Money.of(9000), when);
 
         assertThat(sold.getStatus()).isEqualTo("SOLD");
-        assertThat(sold.getSalePrice()).isEqualTo(9000.0);
+        assertThat(sold.getSalePrice()).isEqualByComparingTo(Money.of(9000.0));
         assertThat(a.getStatus()).isEqualTo("SOLD");
         assertThat(a.getSaleDate()).isEqualTo(when);
         assertThat(b.getSaleDate()).isEqualTo(when);
@@ -165,7 +166,7 @@ class PartsServiceTest {
         when(lotRepository.findById(5L)).thenReturn(Optional.of(lot));
         when(itemRepository.findByLot_Id(5L)).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.sellLot(5L, 100.0, null))
+        assertThatThrownBy(() -> service.sellLot(5L, Money.of(100), null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -206,53 +207,94 @@ class PartsServiceTest {
         PartsBudget b = service.getBudget();
 
         assertThat(b).isNotNull();
-        assertThat(b.getStartingAmount()).isEqualTo(0.0);
+        assertThat(b.getStartingAmount()).isEqualByComparingTo(Money.of(0.0));
     }
 
-    // ── статистика ──────────────────────────────────────────
+    // Статистика склада считается агрегатными запросами — проверяется на
+    // настоящей БД в PartsStatisticsQueryTest, а не на моках.
+
+    // ── детали в заказах ────────────────────────────────────
 
     @Test
-    void statistics_balanceIsStartMinusPurchasesPlusAllRevenue() {
-        PartsBudget budget = new PartsBudget();
-        budget.setStartingAmount(10_000.0);
-        when(budgetRepository.findById(1L)).thenReturn(Optional.of(budget));
+    void useInOrder_marksUsedAtCostAndRemembersOrder() {
+        PartItem it = item(1L, "IN_STOCK");
+        it.setPurchasePrice(Money.of(1999.99));
 
-        PartItem inStock = new PartItem();
-        inStock.setPurchasePrice(2_000.0);
-        inStock.setStatus("IN_STOCK");
+        PartItem used = service.useInOrder(1L, 42L);
 
-        PartItem soldStandalone = new PartItem();
-        soldStandalone.setPurchasePrice(1_000.0);
-        soldStandalone.setSalePrice(1_800.0);
-        soldStandalone.setStatus("SOLD");
+        assertThat(used.getStatus()).isEqualTo("USED");
+        assertThat(used.getUsedOrderId()).isEqualTo(42L);
+        assertThat(used.getSalePrice()).as("передача по себестоимости").isEqualByComparingTo("1999.99");
+        assertThat(used.getSaleDate()).isNotNull();
+    }
 
-        PartLot soldLot = new PartLot("Лот");
-        soldLot.setId(1L);
-        soldLot.setStatus("SOLD");
-        soldLot.setSalePrice(5_000.0);
+    @Test
+    void useInOrder_isIdempotentForSameOrderButRejectsOtherOrder() {
+        PartItem it = item(1L, "USED");
+        it.setUsedOrderId(42L);
 
-        when(itemRepository.findAll()).thenReturn(List.of(inStock, soldStandalone));
-        when(lotRepository.findAll()).thenReturn(List.of(soldLot));
+        assertThat(service.useInOrder(1L, 42L)).isSameAs(it);
+        assertThatThrownBy(() -> service.useInOrder(1L, 43L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("не на складе");
+    }
 
-        PartsStatistics stats = service.getStatistics(null, null);
+    @Test
+    void useInOrder_rejectsItemInLot() {
+        PartItem it = item(1L, "IN_STOCK");
+        it.setLot(new PartLot("Сборка"));
 
-        // 10000 - (2000 + 1000) + 1800 + 5000
-        assertThat(stats.getCurrentBalance()).isEqualTo(13_800.0);
-        assertThat(stats.getInventoryValue()).isEqualTo(2_000.0); // only the unsold item
+        assertThatThrownBy(() -> service.useInOrder(1L, 42L)).hasMessageContaining("лот");
+    }
+
+    @Test
+    void releaseFromOrder_returnsItemToStock() {
+        PartItem it = item(1L, "USED");
+        it.setUsedOrderId(42L);
+        it.setSalePrice(Money.of(100));
+        it.setSaleDate(LocalDateTime.now());
+
+        service.releaseFromOrder(1L);
+
+        assertThat(it.getStatus()).isEqualTo("IN_STOCK");
+        assertThat(it.getUsedOrderId()).isNull();
+        assertThat(it.getSalePrice()).isNull();
+        assertThat(it.getSaleDate()).isNull();
+    }
+
+    @Test
+    void releaseFromOrder_leavesSoldItemAlone() {
+        PartItem it = item(1L, "SOLD");
+        service.releaseFromOrder(1L);
+        assertThat(it.getStatus()).isEqualTo("SOLD");
+    }
+
+    @Test
+    void deleteItem_andSellItem_rejectItemStandingInAnOrder() {
+        item(1L, "USED");
+        assertThatThrownBy(() -> service.deleteItem(1L)).hasMessageContaining("в заказе");
+        assertThatThrownBy(() -> service.sellItem(1L, Money.of(100), null)).hasMessageContaining("в заказ");
+    }
+
+    @Test
+    void sellItem_rejectsNegativePrice() {
+        item(1L, "IN_STOCK");
+        assertThatThrownBy(() -> service.sellItem(1L, Money.of(-1), null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     // ── постраничный список (parts.js: категория «Продано») ────
 
     @Test
-    void getItemsPage_defaultsBlankStatusToSold() {
+    void getItemsPage_defaultsBlankStatusToSoldIncludingUsedInOrders() {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
         org.springframework.data.domain.Page<PartItem> page = new org.springframework.data.domain.PageImpl<>(List.of());
-        when(itemRepository.findByStatus(org.mockito.ArgumentMatchers.eq("SOLD"), any())).thenReturn(page);
+        when(itemRepository.findByStatusIn(org.mockito.ArgumentMatchers.eq(List.of("SOLD", "USED")), any())).thenReturn(page);
 
         org.springframework.data.domain.Page<PartItem> result = service.getItemsPage(null, pageable);
 
         assertThat(result).isSameAs(page);
-        org.mockito.Mockito.verify(itemRepository).findByStatus("SOLD", pageable);
+        org.mockito.Mockito.verify(itemRepository).findByStatusIn(List.of("SOLD", "USED"), pageable);
     }
 
     @Test

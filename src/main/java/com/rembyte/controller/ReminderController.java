@@ -30,6 +30,7 @@ public class ReminderController {
         m.put("reminders", service.open());
         m.put("staleOrders", service.staleOrders());
         m.put("staleOrderDays", service.staleOrderDays());
+        m.put("overdueOrders", service.overdueOrders());
         return m;
     }
 

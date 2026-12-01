@@ -30,6 +30,7 @@
     const POLL_INTERVAL_MS = 30000;
     const KEY_NOTIFIED_REMINDERS = 'fixbyte_notified_reminders';
     const KEY_NOTIFIED_STALE = 'fixbyte_notified_stale_orders';
+    const KEY_NOTIFIED_OVERDUE = 'fixbyte_notified_overdue_orders';
 
     const originalTitle = document.title;
 
@@ -79,6 +80,7 @@
         const now = Date.now();
         const reminders = Array.isArray(data.reminders) ? data.reminders : [];
         const staleOrders = Array.isArray(data.staleOrders) ? data.staleOrders : [];
+        const overdueOrders = Array.isArray(data.overdueOrders) ? data.overdueOrders : [];
 
         const dueReminders = reminders.filter(r => {
             if (!r.dueAt) return false;
@@ -88,7 +90,7 @@
 
         // Заголовок вкладки — всегда актуальное число, независимо от того,
         // показывали ли мы уже тост по каждому конкретному пункту.
-        updateTitle(dueReminders.length + staleOrders.length);
+        updateTitle(dueReminders.length + staleOrders.length + overdueOrders.length);
 
         const openReminderIds = new Set(dueReminders.map(r => r.id));
         const notifiedReminders = new Set(
@@ -113,6 +115,21 @@
             notifiedStale.add(s.orderId);
         }
         saveIds(KEY_NOTIFIED_STALE, notifiedStale);
+
+        // Срок готовности прошёл, а заказ ещё в работе — один тост на заказ.
+        const openOverdueIds = new Set(overdueOrders.map(o => o.orderId));
+        const notifiedOverdue = new Set(
+            Array.from(loadIds(KEY_NOTIFIED_OVERDUE)).filter(id => openOverdueIds.has(id))
+        );
+        for (const o of overdueOrders) {
+            if (notifiedOverdue.has(o.orderId)) continue;
+            toast('Просрочен срок готовности',
+                'заказ ' + (o.orderNumber || ('№' + o.orderId)) + ' — ' + (o.clientName || 'клиент')
+                    + (o.assigneeName ? ' (мастер: ' + o.assigneeName + ')' : ''),
+                'overdue_' + o.orderId);
+            notifiedOverdue.add(o.orderId);
+        }
+        saveIds(KEY_NOTIFIED_OVERDUE, notifiedOverdue);
     }
 
     function requestOsPermissionIfPossible() {

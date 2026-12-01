@@ -1,0 +1,24 @@
+# FixByte CRM — HTTPS через Caddy (см. docker-compose.https.yml и README.md, раздел HTTPS).
+#
+# CRM_SITE_ADDRESS:
+#   crm.example.ru            — домен: сертификат Let's Encrypt выпускается и продлевается сам
+#                               (порты 80 и 443 должны быть открыты из интернета на этот сервер);
+#   https://192.168.1.242     — только локальная сеть: собственный сертификат Caddy
+#                               (CRM_TLS=internal, корневой сертификат нужно один раз установить на ПК).
+# CRM_TLS:  email администратора — Let's Encrypt (на него придут предупреждения о сертификате);
+#           internal — собственный сертификат Caddy для локальной сети.
+
+{$CRM_SITE_ADDRESS} {
+	tls {$CRM_TLS}
+	encode gzip
+
+	# WebSocket чата проксируется автоматически.
+	reverse_proxy app:9087
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

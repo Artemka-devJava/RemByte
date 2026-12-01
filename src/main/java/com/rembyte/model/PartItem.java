@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -26,17 +27,27 @@ public class PartItem {
     private String category;
     private String source;
 
-    @Column(nullable = false)
-    private Double purchasePrice = 0.0;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal purchasePrice = Money.ZERO;
 
     @Column(nullable = false)
     private LocalDateTime purchaseDate = LocalDateTime.now();
 
-    private Double salePrice;
+    @Column(precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal salePrice;
     private LocalDateTime saleDate;
 
+    /**
+     * IN_STOCK — на складе; SOLD — продана (отдельно или в лоте);
+     * USED — поставлена в ремонт по заказу клиента ({@link #usedOrderId}),
+     * передана в заказ по себестоимости.
+     */
     @Column(nullable = false, length = 20)
     private String status = "IN_STOCK";
+
+    /** Заказ, в ремонт по которому ушла деталь (status = USED). */
+    @Column(name = "used_order_id")
+    private Long usedOrderId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "lot_id")
@@ -63,14 +74,17 @@ public class PartItem {
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
 
-    public Double getPurchasePrice() { return purchasePrice; }
-    public void setPurchasePrice(Double purchasePrice) { this.purchasePrice = purchasePrice == null ? 0.0 : purchasePrice; }
+    public BigDecimal getPurchasePrice() { return purchasePrice; }
+    public void setPurchasePrice(BigDecimal purchasePrice) { this.purchasePrice = Money.nz(purchasePrice); }
 
     public LocalDateTime getPurchaseDate() { return purchaseDate; }
     public void setPurchaseDate(LocalDateTime purchaseDate) { this.purchaseDate = purchaseDate == null ? LocalDateTime.now() : purchaseDate; }
 
-    public Double getSalePrice() { return salePrice; }
-    public void setSalePrice(Double salePrice) { this.salePrice = salePrice; }
+    public BigDecimal getSalePrice() { return salePrice; }
+    public void setSalePrice(BigDecimal salePrice) { this.salePrice = Money.scale(salePrice); }
+
+    public Long getUsedOrderId() { return usedOrderId; }
+    public void setUsedOrderId(Long usedOrderId) { this.usedOrderId = usedOrderId; }
 
     public LocalDateTime getSaleDate() { return saleDate; }
     public void setSaleDate(LocalDateTime saleDate) { this.saleDate = saleDate; }
@@ -98,8 +112,8 @@ public class PartItem {
     /** Прибыль по этой детали: цена продажи минус цена закупки. null, пока не продана. */
     @Transient
     @JsonProperty("profit")
-    public Double getProfit() {
+    public BigDecimal getProfit() {
         if (salePrice == null) return null;
-        return salePrice - (purchasePrice == null ? 0.0 : purchasePrice);
+        return Money.nz(salePrice).subtract(Money.nz(purchasePrice));
     }
 }

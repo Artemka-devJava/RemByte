@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,7 +17,10 @@ import java.util.stream.Collectors;
 @Table(name = "orders", indexes = {
         @Index(name = "idx_orders_status", columnList = "status"),
         @Index(name = "idx_orders_created_at", columnList = "created_at"),
-        @Index(name = "idx_orders_client", columnList = "client_id")
+        @Index(name = "idx_orders_client", columnList = "client_id"),
+        @Index(name = "idx_orders_assignee", columnList = "assignee_id"),
+        @Index(name = "idx_orders_due_date", columnList = "due_date"),
+        @Index(name = "idx_orders_device", columnList = "device_id")
 })
 public class Order {
     @Id
@@ -39,18 +44,47 @@ public class Order {
     @OrderBy("sortOrder ASC, id ASC")
     private List<OrderLine> lines = new ArrayList<>();
 
-    @Column(nullable = false)
-    private Double totalPrice = 0.0;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal totalPrice = Money.ZERO;
 
-    @Column(nullable = false)
-    private Double paidAmount = 0.0;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal paidAmount = Money.ZERO;
 
     /** Себестоимость расходных материалов, потраченных на заказ (вычитается из выручки при расчёте прибыли). */
-    @Column(name = "material_cost", nullable = false, columnDefinition = "double default 0")
-    private Double materialCost = 0.0;
+    @Column(name = "material_cost", nullable = false, precision = Money.PRECISION, scale = Money.SCALE,
+            columnDefinition = "decimal(12,2) default 0")
+    private BigDecimal materialCost = Money.ZERO;
 
     @Column(columnDefinition = "TEXT")
     private String notes;
+
+    /** Мастер-исполнитель. Наружу — только assigneeId/assigneeName. */
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assignee_id")
+    private AppUser assignee;
+
+    /** Плановая дата готовности (обещана клиенту). */
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
+    /** Устройство из карточки клиента (если выбрано). Наружу — deviceId/deviceLabel. */
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "device_id")
+    private ClientDevice device;
+
+    /** Гарантия на работы по заказу, дней (отсчёт от даты завершения). */
+    @Column(name = "warranty_days")
+    private Integer warrantyDays;
+
+    /** Если это гарантийный случай — id исходного заказа. */
+    @Column(name = "warranty_parent_id")
+    private Long warrantyParentId;
+
+    // Из JSON формы приходят только id; сервис превращает их в связи.
+    @Transient @JsonIgnore private Long assigneeIdInput;
+    @Transient @JsonIgnore private Long deviceIdInput;
 
     // Храним в БД как строки с разделителем; наружу отдаем как JSON-массивы.
     @JsonIgnore
@@ -126,28 +160,98 @@ public class Order {
 
     /** Пересчитать {@link #totalPrice} как сумму строк (цена × количество). */
     public void recalcTotal() {
-        double sum = 0.0;
+        BigDecimal sum = Money.ZERO;
         for (OrderLine line : this.lines) {
-            Double lineTotal = line.getLineTotal();
-            sum += lineTotal == null ? 0.0 : lineTotal;
+            sum = sum.add(Money.nz(line.getLineTotal()));
         }
         this.totalPrice = sum;
     }
 
-    public Double getTotalPrice() { return totalPrice; }
-    public void setTotalPrice(Double totalPrice) { this.totalPrice = totalPrice; }
+    public BigDecimal getTotalPrice() { return totalPrice; }
+    public void setTotalPrice(BigDecimal totalPrice) { this.totalPrice = Money.nz(totalPrice); }
 
-    public Double getPaidAmount() { return paidAmount; }
-    public void setPaidAmount(Double paidAmount) { this.paidAmount = paidAmount; }
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = Money.nz(paidAmount); }
 
-    public Double getMaterialCost() { return materialCost; }
-    public void setMaterialCost(Double materialCost) { this.materialCost = materialCost == null || materialCost < 0 ? 0.0 : materialCost; }
+    public BigDecimal getMaterialCost() { return materialCost; }
+    public void setMaterialCost(BigDecimal materialCost) { this.materialCost = Money.nonNegative(materialCost); }
 
-    /** Прибыль по заказу: сумма заказа минус себестоимость расходных материалов. */
-    public Double getNetProfit() { return totalPrice - materialCost; }
+    /** Себестоимость деталей со склада, поставленных в этот заказ. */
+    public BigDecimal getPartsCost() {
+        BigDecimal sum = Money.ZERO;
+        for (OrderLine line : this.lines) {
+            sum = sum.add(Money.nz(line.getPartCost()));
+        }
+        return sum;
+    }
+
+    /** Прибыль по заказу: сумма заказа минус расходники и детали со склада. */
+    public BigDecimal getNetProfit() {
+        return Money.nz(totalPrice).subtract(Money.nz(materialCost)).subtract(getPartsCost());
+    }
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    // ── Мастер ──
+    public AppUser getAssignee() { return assignee; }
+    public void setAssignee(AppUser assignee) { this.assignee = assignee; }
+
+    @JsonProperty("assigneeId")
+    public Long getAssigneeId() { return assignee != null ? assignee.getId() : assigneeIdInput; }
+    @JsonProperty("assigneeId")
+    public void setAssigneeId(Long id) { this.assigneeIdInput = id; }
+
+    @JsonProperty("assigneeName")
+    public String getAssigneeName() {
+        if (assignee == null) return null;
+        String dn = assignee.getDisplayName();
+        return dn != null && !dn.isBlank() ? dn : assignee.getUsername();
+    }
+
+    // ── Срок ──
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+
+    /** Срок прошёл, а заказ ещё в работе. */
+    @JsonProperty("overdue")
+    public boolean isOverdue() {
+        return dueDate != null && dueDate.isBefore(LocalDate.now()) && OrderStatus.isActive(status);
+    }
+
+    // ── Устройство ──
+    public ClientDevice getDevice() { return device; }
+    public void setDevice(ClientDevice device) { this.device = device; }
+
+    @JsonProperty("deviceId")
+    public Long getDeviceId() { return device != null ? device.getId() : deviceIdInput; }
+    @JsonProperty("deviceId")
+    public void setDeviceId(Long id) { this.deviceIdInput = id; }
+
+    @JsonProperty("deviceLabel")
+    public String getDeviceLabel() { return device != null ? device.getLabel() : null; }
+
+    // ── Гарантия ──
+    public Integer getWarrantyDays() { return warrantyDays; }
+    public void setWarrantyDays(Integer warrantyDays) {
+        this.warrantyDays = warrantyDays == null || warrantyDays <= 0 ? null : warrantyDays;
+    }
+
+    public Long getWarrantyParentId() { return warrantyParentId; }
+    public void setWarrantyParentId(Long warrantyParentId) { this.warrantyParentId = warrantyParentId; }
+
+    /** Гарантия действует по эту дату включительно (от даты завершения заказа). */
+    @JsonProperty("warrantyUntil")
+    public LocalDate getWarrantyUntil() {
+        if (warrantyDays == null || completedAt == null) return null;
+        return completedAt.toLocalDate().plusDays(warrantyDays);
+    }
+
+    @JsonProperty("warrantyActive")
+    public boolean isWarrantyActive() {
+        LocalDate until = getWarrantyUntil();
+        return until != null && !LocalDate.now().isAfter(until);
+    }
 
     @JsonProperty("photoUrls")
     public List<String> getPhotoUrls() { return parseStoredUrls(photoUrlsStorage); }
@@ -213,13 +317,14 @@ public class Order {
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 
     public String getPaymentStatus() {
-        if (paidAmount <= 0) return "Не оплачено";
-        if (paidAmount < totalPrice) return "Частично оплачено";
+        BigDecimal paid = Money.nz(paidAmount);
+        if (paid.signum() <= 0) return "Не оплачено";
+        if (paid.compareTo(Money.nz(totalPrice)) < 0) return "Частично оплачено";
         return "Оплачено";
     }
 
-    public Double getBalance() {
-        return Math.max(0, totalPrice - paidAmount);
+    public BigDecimal getBalance() {
+        return Money.nonNegative(Money.nz(totalPrice).subtract(Money.nz(paidAmount)));
     }
 
     private List<String> parseStoredUrls(String raw) {

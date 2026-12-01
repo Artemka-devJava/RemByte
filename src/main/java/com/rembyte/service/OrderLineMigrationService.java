@@ -113,7 +113,7 @@ public class OrderLineMigrationService {
                 long orderId = rs.getLong(1);
                 Long serviceId = rs.getObject(2) != null ? rs.getLong(2) : null;
                 String name = rs.getString(3);
-                double basePrice = rs.getDouble(4);
+                java.math.BigDecimal basePrice = rs.getBigDecimal(4);
                 byOrder.computeIfAbsent(orderId, k -> new ArrayList<>())
                         .add(new Object[]{serviceId, name, basePrice});
             }
@@ -142,7 +142,7 @@ public class OrderLineMigrationService {
             for (Object[] cols : entry.getValue()) {
                 Long serviceId = (Long) cols[0];
                 String name = cols[1] != null ? String.valueOf(cols[1]) : "Позиция";
-                double basePrice = cols[2] != null ? ((Number) cols[2]).doubleValue() : 0.0;
+                java.math.BigDecimal basePrice = cols[2] != null ? new java.math.BigDecimal(cols[2].toString()) : java.math.BigDecimal.ZERO;
 
                 OrderLine line = new OrderLine();
                 line.setService(serviceId != null

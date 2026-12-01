@@ -85,7 +85,7 @@ function getItemCategories() {
 }
 
 function getInStockCategories() {
-    return Array.from(new Set(allItemsCache.filter(i => i.status !== 'SOLD').map(i => (i.category || '').trim()).filter(c => c)))
+    return Array.from(new Set(allItemsCache.filter(i => i.status === 'IN_STOCK').map(i => (i.category || '').trim()).filter(c => c)))
         .sort((a, b) => a.localeCompare(b, 'ru'));
 }
 
@@ -93,7 +93,7 @@ function populateCategoryOptions(items) {
     const select = document.getElementById('itemCategoryFilter');
     const current = select.value;
     const categories = getInStockCategories();
-    const soldCount = allItemsCache.filter(i => i.status === 'SOLD').length;
+    const soldCount = allItemsCache.filter(i => i.status === 'SOLD' || i.status === 'USED').length;
     select.innerHTML = '<option value="">Все категории</option>' +
         categories.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('') +
         (soldCount ? `<option value="${SOLD_CATEGORY}">🔴 Продано (${soldCount})</option>` : '');
@@ -105,7 +105,7 @@ function populateCategoryOptions(items) {
 
 // Пагинация для «🔴 Продано» — единственный список на этой странице, который
 // растёт неограниченно (проданное не архивируется/не чистится).
-const soldItemsPage = { page: 0, size: 20, totalPages: 0, totalElements: 0 };
+const soldItemsPage = { page: 0, size: loadPageSize('parts-sold'), totalPages: 0, totalElements: 0 };
 
 async function renderItemsGrouped() {
     const categoryFilter = document.getElementById('itemCategoryFilter').value;
@@ -118,13 +118,13 @@ async function renderItemsGrouped() {
     clearSoldItemsPagination();
 
     if (categoryFilter) {
-        const items = allItemsCache.filter(i => i.status !== 'SOLD' && (i.category || '').trim() === categoryFilter);
+        const items = allItemsCache.filter(i => i.status === 'IN_STOCK' && (i.category || '').trim() === categoryFilter);
         grid.innerHTML = items.length ? items.map(renderItemCard).join('') : '<p class="empty">Пока нет деталей</p>';
         return;
     }
 
-    const items = allItemsCache.filter(i => i.status !== 'SOLD');
-    const soldItems = allItemsCache.filter(i => i.status === 'SOLD');
+    const items = allItemsCache.filter(i => i.status === 'IN_STOCK');
+    const soldItems = allItemsCache.filter(i => i.status === 'SOLD' || i.status === 'USED');
 
     if (!items.length && !soldItems.length) { grid.innerHTML = '<p class="empty">Пока нет деталей</p>'; return; }
 
@@ -140,10 +140,19 @@ async function renderItemsGrouped() {
         return a.localeCompare(b, 'ru');
     });
 
-    let html = sortedCats.map(cat => `
-        <div class="parts-category-header">${escHtml(cat)}<span class="parts-category-count">${groups.get(cat).length}</span></div>
-        ${groups.get(cat).map(renderItemCard).join('')}
-    `).join('');
+    // В каждой категории сначала первые STOCK_PREVIEW деталей и «Показать ещё» —
+    // обычная пагинация разбила бы группировку по категориям.
+    let html = sortedCats.map(cat => {
+        const list = groups.get(cat);
+        const expanded = expandedStockCategories.has(cat);
+        const shown = expanded ? list : list.slice(0, STOCK_PREVIEW);
+        const rest = list.length - shown.length;
+        return `
+        <div class="parts-category-header">${escHtml(cat)}<span class="parts-category-count">${list.length}</span></div>
+        ${shown.map(renderItemCard).join('')}
+        ${rest > 0 ? `<div class="parts-show-more"><button type="button" class="btn btn-sm btn-secondary"
+            onclick="expandStockCategory(${jsArg(cat)})">Показать ещё ${rest}</button></div>` : ''}`;
+    }).join('');
 
     // Тут — только превью последних 20 (allItemsCache и так уже полный список,
     // но не рендерим его целиком без ограничения). Вся история — в отдельном
@@ -162,6 +171,15 @@ async function renderItemsGrouped() {
     }
 
     grid.innerHTML = html;
+}
+
+/** Сколько деталей категории показывать сразу (остальное — по кнопке). */
+const STOCK_PREVIEW = 12;
+const expandedStockCategories = new Set();
+
+function expandStockCategory(cat) {
+    expandedStockCategories.add(cat);
+    renderItemsGrouped();
 }
 
 function selectSoldCategory() {
@@ -189,20 +207,14 @@ async function loadSoldItemsPage(page) {
 }
 
 function renderSoldItemsPagination(pageItemCount) {
-    const el = document.getElementById('soldItemsPagination');
-    if (!el) return;
-    if (soldItemsPage.totalElements === 0) { el.innerHTML = ''; return; }
-
-    const from = soldItemsPage.page * soldItemsPage.size + 1;
-    const to = Math.min(soldItemsPage.totalElements, from + pageItemCount - 1);
-    const hasPrev = soldItemsPage.page > 0;
-    const hasNext = soldItemsPage.page + 1 < soldItemsPage.totalPages;
-
-    el.innerHTML = `
-        <button class="btn btn-sm btn-secondary" ${hasPrev ? '' : 'disabled'} onclick="loadSoldItemsPage(${soldItemsPage.page - 1})">← Назад</button>
-        <span class="pagination-info">${from}–${to} из ${soldItemsPage.totalElements}</span>
-        <button class="btn btn-sm btn-secondary" ${hasNext ? '' : 'disabled'} onclick="loadSoldItemsPage(${soldItemsPage.page + 1})">Вперёд →</button>
-    `;
+    renderPager(document.getElementById('soldItemsPagination'), soldItemsPage, pageItemCount, {
+        onPage: loadSoldItemsPage,
+        onSize: (size) => {
+            soldItemsPage.size = size;
+            savePageSize('parts-sold', size);
+            loadSoldItemsPage(0);
+        }
+    });
 }
 
 function clearSoldItemsPagination() {
@@ -213,7 +225,7 @@ function clearSoldItemsPagination() {
 function renderItemCard(item) {
     const canSell = item.status === 'IN_STOCK' && !item.lotId;
     const canSelect = item.status === 'IN_STOCK' && !item.lotId;
-    const soldBlock = item.salePrice != null ? `
+    const soldBlock = item.status === 'USED' ? usedInOrderBlock(item) : item.salePrice != null ? `
         <div class="part-price">Продано: ${formatCurrency(item.salePrice)}
             <span class="${item.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${item.profit >= 0 ? '+' : ''}${formatCurrency(item.profit)})</span>
         </div>` : '';
@@ -226,14 +238,14 @@ function renderItemCard(item) {
         <div class="part-price">Закупка: ${formatCurrency(item.purchasePrice)} · ${formatDate(item.purchaseDate)}</div>
         ${soldBlock}
         <div>
-            <span class="status-badge status-${item.status.toLowerCase()}">${item.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
+            <span class="status-badge status-${item.status.toLowerCase()}">${partStatusLabel(item)}</span>
             ${lotBadge}
         </div>
         <div class="card-actions" onclick="event.stopPropagation();">
             ${canSelect ? `<label class="checkbox-select"><input type="checkbox" onchange="toggleSelect(${item.id}, this.checked)"> в лот</label>` : ''}
-            <button class="btn btn-sm btn-secondary" onclick="openItemPhotos(${item.id}, '${escHtml(item.title)}')">📷 Фото</button>
-            ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('item', ${item.id}, '${escHtml(item.title)}')">Продано</button>` : ''}
-            ${item.status !== 'SOLD' && !item.lotId ? `<button class="btn btn-sm btn-danger" onclick="deleteItem(${item.id})">Удалить</button>` : ''}
+            <button class="btn btn-sm btn-secondary" onclick="openItemPhotos(${item.id}, ${jsArg(item.title)})">📷 Фото</button>
+            ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('item', ${item.id}, ${jsArg(item.title)})">Продано</button>` : ''}
+            ${item.status === 'IN_STOCK' && !item.lotId ? `<button class="btn btn-sm btn-danger" onclick="deleteItem(${item.id})">Удалить</button>` : ''}
         </div>
     </div>`;
 }
@@ -271,17 +283,17 @@ function openItemCard(id) {
     set('editItemNotes', item.notes);
 
     const canSell = item.status === 'IN_STOCK' && !item.lotId;
-    const canDelete = item.status !== 'SOLD' && !item.lotId;
+    const canDelete = item.status === 'IN_STOCK' && !item.lotId;
     document.getElementById('itemCardSellBtn').style.display = canSell ? '' : 'none';
     document.getElementById('itemCardDeleteBtn').style.display = canDelete ? '' : 'none';
 
     const lotBadge = item.lotId ? `<span class="badge" style="background:#ede9fe;color:#6d28d9;">В лоте: ${escHtml(item.lotTitle || '')}</span>` : '';
-    const soldInfo = item.salePrice != null ? `
+    const soldInfo = item.status === 'USED' ? usedInOrderBlock(item) : item.salePrice != null ? `
         <div class="part-price">Продано: ${formatCurrency(item.salePrice)} · ${formatDate(item.saleDate)}
             <span class="${item.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${item.profit >= 0 ? '+' : ''}${formatCurrency(item.profit)})</span>
         </div>` : '';
     document.getElementById('itemCardStatusRow').innerHTML = `
-        <span class="status-badge status-${item.status.toLowerCase()}">${item.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
+        <span class="status-badge status-${item.status.toLowerCase()}">${partStatusLabel(item)}</span>
         ${lotBadge}
         ${soldInfo}`;
 
@@ -436,7 +448,7 @@ async function loadLots() {
             ${soldBlock}
             <div class="card-actions">
                 ${canSell ? `<button class="btn btn-sm btn-secondary" onclick="openEditLotModal(${lot.id})">✏️ Переименовать</button>` : ''}
-                ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, '${escHtml(lot.title)}')">Продано</button>` : ''}
+                ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, ${jsArg(lot.title)})">Продано</button>` : ''}
                 ${canSell ? `<button class="btn btn-sm btn-danger" onclick="disbandLot(${lot.id})">Разобрать</button>` : ''}
             </div>
         </div>`;
@@ -514,4 +526,19 @@ function toLocalInputValue(value) {
     if (Number.isNaN(d.getTime())) return '';
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Подпись статуса детали: на складе / продана / стоит в заказе клиента. */
+function partStatusLabel(item) {
+    if (item.status === 'SOLD') return 'Продано';
+    if (item.status === 'USED') return 'В заказе';
+    return 'В наличии';
+}
+
+/** Деталь поставлена в ремонт: ссылка на заказ вместо «прибыли» (прибыль считается в заказе). */
+function usedInOrderBlock(item) {
+    const link = item.usedOrderId
+        ? `<a href="/orders?open=${Number(item.usedOrderId)}" onclick="event.stopPropagation();">открыть заказ</a>`
+        : '';
+    return `<div class="part-price">Поставлена в ремонт ${formatDate(item.saleDate)} по себестоимости ${link}</div>`;
 }

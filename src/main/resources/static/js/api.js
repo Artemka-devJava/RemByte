@@ -92,8 +92,62 @@ function toLocalDateTimeParam(value) {
         `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+/**
+ * Выполнить запрос и вернуть JSON. При ошибке сервера — объект { error: 'текст' }
+ * (сервер отдаёт { error } для ошибок валидации или просто текст), при сбое сети —
+ * { error: 'Нет связи с сервером' }. Вызывающий код проверяет result.error.
+ */
+async function _jsonOrError(fetchPromise) {
+    try {
+        const response = await fetchPromise;
+        const text = await response.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+        if (!response.ok) {
+            return { error: (data && (data.error || data.message)) || text || `Ошибка ${response.status}` };
+        }
+        return data;
+    } catch (error) {
+        console.error('Request failed:', error);
+        return { error: 'Нет связи с сервером' };
+    }
+}
+
+// ====== STAFF / DASHBOARD API ======
+const StaffAPI = {
+    /** Активные сотрудники для выбора мастера: [{id, username, name, me}]. */
+    list: async () => {
+        try {
+            const response = await fetch(`${API_BASE}/staff`);
+            return response.ok ? await response.json() : [];
+        } catch {
+            return [];
+        }
+    }
+};
+
+const DashboardAPI = {
+    /** Сводка для панели управления, считается на сервере. */
+    summary: async () => {
+        const response = await fetch(`${API_BASE}/dashboard/summary`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    },
+
+    statisticsExportUrl: (from, to) =>
+        `${API_BASE}/export/statistics.csv?from=${encodeURIComponent(toLocalDateTimeParam(from))}` +
+        `&to=${encodeURIComponent(toLocalDateTimeParam(to))}`
+};
+
 // ====== CLIENTS API ======
 const ClientAPI = {
+    /** Ссылка на выгрузку клиентов в Excel под фильтром таблицы. */
+    exportUrl: ({ mode = 'active', q = '' } = {}) => {
+        const params = new URLSearchParams({ mode });
+        if (q) params.set('q', q);
+        return `${API_BASE}/export/clients.csv?${params.toString()}`;
+    },
+
     // Получить всех клиентов
     getAll: async () => {
         try {
@@ -380,15 +434,46 @@ const OrderAPI = {
     // Постраничный список для таблицы /orders: серверная пагинация + фильтр
     // Ошибку НЕ глушим здесь — вызывающая страница показывает тост и не
     // путает "не загрузилось" с "пусто" (раньше оба выглядели одинаково).
-    getPage: async ({ page = 0, size = 20, status = '', q = '', sort = '' } = {}) => {
+    getPage: async ({ page = 0, size = 20, status = '', q = '', sort = '', assignee = '', overdue = false } = {}) => {
         const params = new URLSearchParams({ page, size });
         if (status) params.set('status', status);
         if (q) params.set('q', q);
         if (sort) params.set('sort', sort);
+        if (assignee) params.set('assignee', assignee);
+        if (overdue) params.set('overdue', 'true');
         const response = await fetch(`${API_BASE}/orders/page?${params.toString()}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return await response.json();
     },
+
+    /** Ссылка на выгрузку в Excel под теми же фильтрами, что и таблица. */
+    exportUrl: ({ status = '', q = '', assignee = '', overdue = false } = {}) => {
+        const params = new URLSearchParams();
+        if (status) params.set('status', status);
+        if (q) params.set('q', q);
+        if (assignee) params.set('assignee', assignee);
+        if (overdue) params.set('overdue', 'true');
+        const qs = params.toString();
+        return `${API_BASE}/export/orders.csv${qs ? '?' + qs : ''}`;
+    },
+
+    /** История изменений заказа (новые сверху). */
+    getHistory: async (id) => {
+        try {
+            const response = await fetch(`${API_BASE}/orders/${id}/history`);
+            if (!response.ok) return [];
+            return await response.json();
+        } catch (error) {
+            console.error('Error loading order history:', error);
+            return [];
+        }
+    },
+
+    /** Оформить гарантийный случай: новый заказ со ссылкой на этот. */
+    warrantyClaim: async (id) => _jsonOrError(fetch(`${API_BASE}/orders/${id}/warranty-claim`, {
+        method: 'POST',
+        headers: getCsrfOnlyHeaders()
+    })),
 
     // Получить заказы клиента
     getByClient: async (clientId) => {
@@ -423,65 +508,33 @@ const OrderAPI = {
         }
     },
 
-    // Создать новый заказ
-    create: async (orderData) => {
-        try {
-            const response = await fetch(`${API_BASE}/orders`, {
-                method: 'POST',
-                headers: getSecureHeaders(),
-                body: JSON.stringify(orderData)
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error creating order:', error);
-            return null;
-        }
-    },
+    // Создать новый заказ. Ошибка валидации → { error: 'текст' }.
+    create: async (orderData) => _jsonOrError(fetch(`${API_BASE}/orders`, {
+        method: 'POST',
+        headers: getSecureHeaders(),
+        body: JSON.stringify(orderData)
+    })),
 
-    // Обновить заказ
-    update: async (id, orderData) => {
-        try {
-            const response = await fetch(`${API_BASE}/orders/${id}`, {
-                method: 'PUT',
-                headers: getSecureHeaders(),
-                body: JSON.stringify(orderData)
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error updating order:', error);
-            return null;
-        }
-    },
+    // Обновить заказ. Ошибка валидации → { error: 'текст' }.
+    update: async (id, orderData) => _jsonOrError(fetch(`${API_BASE}/orders/${id}`, {
+        method: 'PUT',
+        headers: getSecureHeaders(),
+        body: JSON.stringify(orderData)
+    })),
 
     // Обновить статус заказа
-    updateStatus: async (id, status) => {
-        try {
-            const response = await fetch(`${API_BASE}/orders/${id}/status?status=${encodeURIComponent(status)}`, {
-                method: 'PUT',
-                headers: getCsrfOnlyHeaders()
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error updating order status:', error);
-            return null;
-        }
-    },
+    updateStatus: async (id, status) => _jsonOrError(
+        fetch(`${API_BASE}/orders/${id}/status?status=${encodeURIComponent(status)}`, {
+            method: 'PUT',
+            headers: getCsrfOnlyHeaders()
+        })),
 
-    // Добавить позицию (услугу / разовую работу) в заказ
-    addLine: async (id, line) => {
-        try {
-            const response = await fetch(`${API_BASE}/orders/${id}/lines`, {
-                method: 'POST',
-                headers: getSecureHeaders(),
-                body: JSON.stringify(line)
-            });
-            if (!response.ok) return null;
-            return await response.json();
-        } catch (error) {
-            console.error('Error adding order line:', error);
-            return null;
-        }
-    },
+    // Добавить позицию (услугу / разовую работу / деталь со склада {partItemId}) в заказ
+    addLine: async (id, line) => _jsonOrError(fetch(`${API_BASE}/orders/${id}/lines`, {
+        method: 'POST',
+        headers: getSecureHeaders(),
+        body: JSON.stringify(line)
+    })),
 
     // Изменить позицию заказа
     updateLine: async (id, lineId, line) => {
@@ -516,18 +569,12 @@ const OrderAPI = {
 
     // Добавить платеж
     addPayment: async (id, amount, method) => {
-        try {
-            const params = new URLSearchParams({ amount });
-            if (method) params.set('method', method);
-            const response = await fetch(`${API_BASE}/orders/${id}/payment?${params}`, {
-                method: 'POST',
-                headers: getCsrfOnlyHeaders()
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error adding payment:', error);
-            return null;
-        }
+        const params = new URLSearchParams({ amount });
+        if (method) params.set('method', method);
+        return _jsonOrError(fetch(`${API_BASE}/orders/${id}/payment?${params}`, {
+            method: 'POST',
+            headers: getCsrfOnlyHeaders()
+        }));
     },
 
     // История платежей по заказу
@@ -1336,8 +1383,15 @@ function checkPhoneDuplicate(phone, warningElId, excludeId) {
     }, 400);
 }
 
+/** «3 500 ₽», «1 000,10 ₽» — копейки показываем, только если они есть. */
 function formatCurrency(amount) {
-    return Math.round(amount) + '₽';
+    const n = Number(amount);
+    const v = Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+    const hasKopecks = Math.abs(v % 1) > 0.0001;
+    return v.toLocaleString('ru-RU', {
+        minimumFractionDigits: hasKopecks ? 2 : 0,
+        maximumFractionDigits: 2
+    }) + ' ₽';
 }
 
 function formatDate(dateString) {

@@ -15,23 +15,6 @@ function getStatusLabel(status) {
     return DASHBOARD_STATUS_LABELS[status] || status || 'Новый';
 }
 
-function calculatePeriodTotals(orders, periodStart, periodEnd) {
-    const inPeriod = (orders || []).filter(order => {
-        if (!order?.createdAt) return false;
-        const createdAt = new Date(order.createdAt);
-        if (Number.isNaN(createdAt.getTime())) return false;
-        return createdAt >= periodStart && createdAt <= periodEnd;
-    });
-
-    return inPeriod.reduce((acc, order) => {
-        acc.totalRevenue += Number(order.totalPrice) || 0;
-        acc.totalPaid += Number(order.paidAmount) || 0;
-        acc.totalMaterialCost += Number(order.materialCost) || 0;
-        acc.netProfit = acc.totalRevenue - acc.totalMaterialCost;
-        return acc;
-    }, { totalRevenue: 0, totalPaid: 0, totalMaterialCost: 0, netProfit: 0 });
-}
-
 /** Диапазон дат для карточек «Выручка/Оплачено за период» — см. #statsPeriod. */
 function statsPeriodRange() {
     const period = document.getElementById('statsPeriod')?.value || 'month';
@@ -241,50 +224,29 @@ function fmtDateTimeD(iso) {
     return d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 }
 
-let dashboardOrdersCache = [];
-
-// Загрузить данные панели управления. Каждый виджет — в своём try/catch:
-// если один упал (сеть, неожиданная форма данных), остальные всё равно
-// должны отрисоваться, а не зависнуть на "Загрузка..." навсегда.
+// Загрузить данные панели управления одним запросом (/api/dashboard/summary):
+// раньше страница каждые 30 секунд тянула ВСЕХ клиентов и ВСЕ заказы со
+// строками и считала сводку в браузере. Каждый виджет рисуется в своём
+// try/catch — если один упал, остальные всё равно отрисуются.
 async function loadDashboardData() {
-    let orders = [];
-
+    let summary = null;
     try {
-        const clients = await ClientAPI.getAll();
-        document.getElementById('totalClients').textContent = clients.length;
+        summary = await DashboardAPI.summary();
     } catch (error) {
-        console.error('Error loading clients:', error);
+        console.error('Error loading dashboard summary:', error);
     }
 
-    try {
-        orders = await OrderAPI.getAll();
-        if (!Array.isArray(orders)) orders = [];
-        dashboardOrdersCache = orders;
-        const activeOrders = orders.filter(o => o && !['COMPLETED', 'CANCELLED'].includes(o.status)).length;
-        document.getElementById('activeOrders').textContent = activeOrders;
-        renderRecentOrders(orders.slice(-5).reverse());
-    } catch (error) {
-        console.error('Error loading orders:', error);
-    }
-
-    try {
-        await loadPopularServices(orders);
-    } catch (error) {
-        console.error('Error loading popular services:', error);
-    }
-
-    try {
-        renderStatusBreakdown(orders);
-    } catch (error) {
-        console.error('Error rendering status breakdown:', error);
+    if (summary) {
+        document.getElementById('totalClients').textContent = summary.totalClients ?? '—';
+        document.getElementById('activeOrders').textContent = summary.activeOrders ?? '—';
+        safeRender(() => renderRecentOrders(summary.recentOrders || []), 'recentOrders');
+        safeRender(() => renderPopularServices(summary.popularServices || []), 'popularServices');
+        safeRender(() => renderStatusBreakdown(summary.statusCounts || {}), 'statusBreakdown');
+        safeRender(() => renderUnpaidOrders(summary.unpaidOrders || []), 'unpaidOrders');
+        safeRender(() => renderOverdueOrders(summary.overdueOrders || [], summary.overdueCount || 0), 'overdueOrders');
+    } else {
         const list = document.getElementById('statusBreakdown');
         if (list) list.innerHTML = '<li style="color:var(--c-danger)">Не удалось загрузить</li>';
-    }
-
-    try {
-        renderUnpaidOrders(orders);
-    } catch (error) {
-        console.error('Error rendering unpaid orders:', error);
     }
 
     loadChatUnread(); // сам себя защищает try/catch
@@ -296,6 +258,10 @@ async function loadDashboardData() {
     }
 }
 
+function safeRender(fn, what) {
+    try { fn(); } catch (e) { console.error('Error rendering ' + what + ':', e); }
+}
+
 /** Перечитать карточки «Выручка/Оплачено за период» под текущий выбор в #statsPeriod. */
 async function refreshPeriodStats() {
     const { from, to } = statsPeriodRange();
@@ -303,76 +269,122 @@ async function refreshPeriodStats() {
         OrderAPI.getStatistics(from, to),
         PartsAPI.getStats(from, to)
     ]);
-    const fallback = calculatePeriodTotals(dashboardOrdersCache, from, to);
-    const totalRevenue = Number(periodStats?.totalRevenue);
-    const totalPaid = Number(periodStats?.totalPaid);
-    const netProfit = Number(periodStats?.netProfit);
-    const avgCheck = Number(periodStats?.averageOrderPrice);
-    const completed = Number(periodStats?.completedOrders);
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
-    document.getElementById('periodRevenue').textContent = formatCurrency(
-        Number.isFinite(totalRevenue) ? totalRevenue : fallback.totalRevenue
-    );
-    document.getElementById('totalPaid').textContent = formatCurrency(
-        Number.isFinite(totalPaid) ? totalPaid : fallback.totalPaid
-    );
-    document.getElementById('periodProfit').textContent = formatCurrency(
-        Number.isFinite(netProfit) ? netProfit : fallback.netProfit
-    );
-    document.getElementById('periodAvgCheck').textContent = formatCurrency(Number.isFinite(avgCheck) ? avgCheck : 0);
-    document.getElementById('periodCompleted').textContent = Number.isFinite(completed) ? completed : '0';
+    document.getElementById('periodRevenue').textContent = formatCurrency(num(periodStats?.totalRevenue));
+    document.getElementById('totalPaid').textContent = formatCurrency(num(periodStats?.totalPaid));
+    const profitEl = document.getElementById('periodProfit');
+    profitEl.textContent = formatCurrency(num(periodStats?.netProfit));
+    profitEl.title = `Расходники ${formatCurrency(num(periodStats?.totalMaterialCost))}, `
+        + `детали со склада ${formatCurrency(num(periodStats?.totalPartsCost))}`;
+    document.getElementById('periodAvgCheck').textContent = formatCurrency(num(periodStats?.averageOrderPrice));
+    document.getElementById('periodCompleted').textContent = num(periodStats?.completedOrders);
 
     document.getElementById('partsSoldCount').textContent = partsStats?.soldCount ?? '0';
     document.getElementById('partsRevenue').textContent = formatCurrency(partsStats?.revenueSum || 0);
     document.getElementById('partsProfit').textContent = formatCurrency(partsStats?.profitSum || 0);
+    const usedEl = document.getElementById('partsUsed');
+    if (usedEl) usedEl.textContent = `${partsStats?.usedCount ?? 0} шт. · ${formatCurrency(partsStats?.usedSum || 0)}`;
+
+    renderAssigneeStats(periodStats?.byAssignee || []);
+    renderPaymentMethodStats(periodStats?.byPaymentMethod || [], Number(periodStats?.paymentsReceived) || 0);
+}
+
+function renderPaymentMethodStats(rows, total) {
+    const tbody = document.getElementById('paymentMethodStats');
+    if (!tbody) return;
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--c-muted);text-align:left;">Платежей за период не было</td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map(r => {
+        const share = total > 0 ? Math.round((Number(r.amount) / total) * 100) : 0;
+        return `<tr>
+            <td>${escHtmlD(r.label)}</td>
+            <td>${Number(r.payments)}</td>
+            <td>${formatCurrency(r.amount)}</td>
+            <td>${share}%</td>
+        </tr>`;
+    }).join('') + `<tr><td><strong>Итого</strong></td><td></td><td><strong>${formatCurrency(total)}</strong></td><td></td></tr>`;
+}
+
+/** Выгрузить статистику за выбранный период в Excel. */
+function exportStatistics() {
+    const { from, to } = statsPeriodRange();
+    window.location.href = DashboardAPI.statisticsExportUrl(from, to);
+}
+
+function renderAssigneeStats(rows) {
+    const tbody = document.getElementById('assigneeStats');
+    if (!tbody) return;
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--c-muted);text-align:left;">Нет заказов за период</td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map(r => `
+        <tr>
+            <td>${r.assigneeId
+                ? `<a href="/orders?assignee=${Number(r.assigneeId)}" style="color:var(--c-primary);text-decoration:none;">${escHtmlD(r.name)}</a>`
+                : `<span style="color:var(--c-muted)">${escHtmlD(r.name)}</span>`}</td>
+            <td>${r.orders}</td>
+            <td>${r.completed}</td>
+            <td>${formatCurrency(r.revenue)}</td>
+            <td>${formatCurrency(r.paid)}</td>
+        </tr>`).join('');
 }
 
 /** Сколько заказов сейчас в каждом статусе — снимок текущей загрузки, не зависит от периода. */
-function renderStatusBreakdown(orders) {
+function renderStatusBreakdown(counts) {
     const list = document.getElementById('statusBreakdown');
     if (!list) return;
-    if (!orders || !orders.length) {
+    const order = ['NEW', 'IN_PROGRESS', 'WAITING_FOR_PARTS', 'READY', 'COMPLETED', 'CANCELLED'];
+    const present = order.filter(status => Number(counts[status]) > 0);
+    if (!present.length) {
         list.innerHTML = '<li style="color:var(--c-muted)">Нет заказов</li>';
         return;
     }
-    const order = ['NEW', 'IN_PROGRESS', 'WAITING_FOR_PARTS', 'READY', 'COMPLETED', 'CANCELLED'];
-    const counts = {};
-    orders.forEach(o => { if (o) counts[o.status] = (counts[o.status] || 0) + 1; });
-
-    list.innerHTML = order
-        .filter(status => counts[status])
-        .map(status => `
-            <li>
-              <span class="status-badge status-${status.toLowerCase()}">${getStatusLabel(status)}</span>
-              <span class="status-breakdown-count">${counts[status]}</span>
-            </li>`)
-        .join('');
+    list.innerHTML = present.map(status => `
+        <li>
+          <span class="status-badge status-${status.toLowerCase()}">${getStatusLabel(status)}</span>
+          <span class="status-breakdown-count">${Number(counts[status])}</span>
+        </li>`).join('');
 }
 
-/** Заказы, за которые уже пора получить деньги: готовы/завершены, но остаток > 0. */
-function renderUnpaidOrders(orders) {
+/** Заказы, за которые уже пора получить деньги: готовы/завершены, но остаток > 0 (считает сервер). */
+function renderUnpaidOrders(unpaid) {
     const block = document.getElementById('unpaidOrdersBlock');
     const list = document.getElementById('unpaidOrders');
     if (!block || !list) return;
-
-    const unpaid = (orders || [])
-        .filter(o => o && ['READY', 'COMPLETED'].includes(o.status))
-        .map(o => ({ order: o, balance: (Number(o.totalPrice) || 0) - (Number(o.paidAmount) || 0) }))
-        .filter(x => x.balance > 0.01)
-        .sort((a, b) => b.balance - a.balance)
-        .slice(0, 5);
-
     if (!unpaid.length) {
         block.style.display = 'none';
         return;
     }
-
     block.style.display = 'block';
-    list.innerHTML = unpaid.map(({ order, balance }) => `
+    list.innerHTML = unpaid.map(o => `
         <li>
-          <a href="/orders" style="color:var(--c-danger);text-decoration:none;font-weight:600;">№ ${escHtmlD(order.orderNumber)}</a>
-          — ${escHtmlD(order.client?.name || 'Без клиента')}
-          <span style="color:var(--c-danger);font-weight:600;">· должен ${formatCurrency(balance)}</span>
+          <a href="/orders?open=${Number(o.id)}" style="color:var(--c-danger);text-decoration:none;font-weight:600;">№ ${escHtmlD(o.orderNumber)}</a>
+          — ${escHtmlD(o.clientName || 'Без клиента')}
+          <span style="color:var(--c-danger);font-weight:600;">· должен ${formatCurrency(o.balance)}</span>
+        </li>`).join('');
+}
+
+/** Срок готовности прошёл, а заказ ещё в работе. */
+function renderOverdueOrders(overdue, total) {
+    const block = document.getElementById('overdueBlock');
+    const list = document.getElementById('overdueOrders');
+    if (!block || !list) return;
+    if (!overdue.length) {
+        block.style.display = 'none';
+        return;
+    }
+    block.style.display = 'block';
+    document.getElementById('overdueCount').textContent = `(${total})`;
+    list.innerHTML = overdue.map(o => `
+        <li>
+          <a href="/orders?open=${Number(o.id)}" style="color:var(--c-primary);text-decoration:none;font-weight:600;">№ ${escHtmlD(o.orderNumber)}</a>
+          — ${escHtmlD(o.clientName || '')}
+          <span class="due-overdue">· срок был ${fmtDateD(String(o.dueDate) + 'T00:00:00')}</span>
+          ${o.assigneeName ? `<span style="color:var(--c-muted);">· ${escHtmlD(o.assigneeName)}</span>` : ''}
         </li>`).join('');
 }
 
@@ -398,11 +410,11 @@ function renderRecentOrders(orders) {
     }
 
     tbody.innerHTML = orders.map(order => `
-        <tr>
-            <td><strong>${order.orderNumber}</strong></td>
-            <td>${order.client?.name || '-'}</td>
+        <tr class="row-clickable" onclick="location.href='/orders?open=${Number(order.id)}'">
+            <td><strong>${escHtmlD(order.orderNumber)}</strong></td>
+            <td>${escHtmlD(order.clientName || '-')}</td>
             <td>
-                <span class="status-badge status-${order.status?.toLowerCase() || 'new'}">
+                <span class="status-badge status-${escHtmlD((order.status || 'new').toLowerCase())}">
                     ${getStatusLabel(order.status)}
                 </span>
             </td>
@@ -412,29 +424,21 @@ function renderRecentOrders(orders) {
     `).join('');
 }
 
-// Загрузить популярные услуги
-async function loadPopularServices(orders) {
-    const serviceCount = {};
-
-    (orders || []).forEach(order => {
-        if (!order) return;
-        (order.lines || []).forEach(line => {
-            if (!line || !line.name) return;
-            serviceCount[line.name] = (serviceCount[line.name] || 0) + 1;
-        });
-    });
-
-    const sorted = Object.entries(serviceCount)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5);
-
+// Популярные услуги — посчитаны на сервере по всем заказам
+function renderPopularServices(items) {
     const list = document.getElementById('popularServices');
-    if (sorted.length === 0) {
+    if (!items.length) {
         list.innerHTML = '<li>Нет данных о популярных услугах</li>';
-    } else {
-        list.innerHTML = sorted.map(([name, count]) => 
-            `<li>📌 <strong>${name}</strong> - ${count} заказ${count > 1 ? 'ов' : ''}</li>`
-        ).join('');
+        return;
     }
+    list.innerHTML = items.map(({ name, count }) =>
+        `<li>📌 <strong>${escHtmlD(name)}</strong> — ${count} ${plural(count, 'раз', 'раза', 'раз')}</li>`
+    ).join('');
 }
 
+function plural(n, one, few, many) {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
+}

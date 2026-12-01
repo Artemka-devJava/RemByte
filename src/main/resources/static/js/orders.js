@@ -6,18 +6,30 @@ let allOrders   = []; // текущая страница заказов (не в
 let allServices = [];
 
 // Состояние серверной пагинации/фильтра/сортировки таблицы заказов
-const ordersPage = { page: 0, size: 20, totalPages: 0, totalElements: 0, status: '', q: '', sort: 'createdAt', dir: 'desc' };
+const ordersPage = {
+    page: 0, size: loadPageSize('orders'), totalPages: 0, totalElements: 0,
+    status: '', q: '', assignee: '', overdue: false, sort: 'createdAt', dir: 'desc'
+};
 let currentViewOrderId = null; // ID заказа в модале просмотра
 let currentViewOrder   = null; // полный объект заказа для чека
 
-// Состав нового/редактируемого заказа: [{ tempId, serviceId|null, name, unitPrice, quantity }]
+// Состав нового/редактируемого заказа:
+// [{ tempId, serviceId|null, partItemId|null, name, unitPrice, quantity }]
 let orderLines = [];
 let lineTempSeq = 0;
+
+// Сотрудники для выбора мастера: [{id, username, name, me}]
+let staff = [];
+// Устройства выбранного в форме клиента
+let formClientDevices = [];
+// Деталь, выбранная для добавления в открытый заказ (ждёт цену)
+let pendingPart = null;
 
 // Autocomplete-контроллеры
 let clientAc = null;
 let serviceAc = null;
 let viewServiceAc = null;
+let viewPartAc = null;
 
 const pendingAttachmentFiles = {
     createAttachmentFiles: [],
@@ -40,6 +52,13 @@ const STATUS_LABELS = {
     'CANCELLED':         '❌ Отменён'
 };
 
+/** Дата без времени ("2026-12-10") → «10.12.2026» без сдвига часового пояса. */
+function formatDueDate(isoDate) {
+    if (!isoDate) return '';
+    const d = new Date(String(isoDate).slice(0, 10) + 'T00:00:00');
+    return Number.isNaN(d.getTime()) ? String(isoDate) : d.toLocaleDateString('ru-RU');
+}
+
 // Ключ настроек чека в localStorage (совпадает с admin.html)
 const RECEIPT_SETTINGS_KEY = 'rembyte_receipt_settings';
 function loadReceiptSettings() {
@@ -48,11 +67,13 @@ function loadReceiptSettings() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    loadStaff();
     loadOrders();
     loadServicesForSelect();
     setupClientAutocomplete();
     setupServiceAutocomplete();
     setupViewServiceAutocomplete();
+    setupViewPartAutocomplete();
 
     const searchInput = document.getElementById('searchOrder');
     if (searchInput) {
@@ -84,7 +105,36 @@ document.addEventListener('DOMContentLoaded', () => {
     // Открыть конкретный заказ: /orders?open=<id>
     const openId = params.get('open');
     if (openId) viewOrder(Number(openId));
+    // Ссылка с дашборда «Просроченные»: /orders?overdue=1
+    if (params.get('overdue')) {
+        const box = document.getElementById('overdueFilter');
+        if (box) { box.checked = true; filterOrders(); }
+    }
 });
+
+// ===== СОТРУДНИКИ (мастера) =====
+
+async function loadStaff() {
+    staff = await StaffAPI.list();
+    const filter = document.getElementById('assigneeFilter');
+    const formSelect = document.getElementById('orderAssignee');
+    staff.forEach(s => {
+        const label = s.me ? `${s.name} (я)` : s.name;
+        if (filter) filter.add(new Option(label, String(s.id)));
+        if (formSelect) formSelect.add(new Option(label, String(s.id)));
+    });
+    // Ссылка «заказы мастера» с дашборда: /orders?assignee=<id>
+    const fromLink = new URLSearchParams(window.location.search).get('assignee');
+    if (fromLink && filter) {
+        filter.value = fromLink;
+        if (filter.value === fromLink) filterOrders();
+    }
+}
+
+function currentStaffId() {
+    const me = staff.find(s => s.me);
+    return me ? me.id : null;
+}
 
 // ===== ЗАГРУЗКА =====
 
@@ -95,6 +145,8 @@ async function loadOrders() {
             size: ordersPage.size,
             status: ordersPage.status,
             q: ordersPage.q,
+            assignee: ordersPage.assignee,
+            overdue: ordersPage.overdue,
             sort: `${ordersPage.sort},${ordersPage.dir}`
         });
         allOrders = Array.isArray(result.content) ? result.content : [];
@@ -128,30 +180,31 @@ function updateSortArrows() {
 }
 
 function renderOrdersPagination() {
-    const el = document.getElementById('ordersPagination');
-    if (!el) return;
-
-    if (ordersPage.totalElements === 0) {
-        el.innerHTML = '';
-        return;
-    }
-
-    const from = ordersPage.page * ordersPage.size + 1;
-    const to = Math.min(ordersPage.totalElements, from + allOrders.length - 1);
-    const hasPrev = ordersPage.page > 0;
-    const hasNext = ordersPage.page + 1 < ordersPage.totalPages;
-
-    el.innerHTML = `
-        <button class="btn btn-sm btn-secondary" ${hasPrev ? '' : 'disabled'} onclick="goToOrdersPage(${ordersPage.page - 1})">← Назад</button>
-        <span class="pagination-info">${from}–${to} из ${ordersPage.totalElements}</span>
-        <button class="btn btn-sm btn-secondary" ${hasNext ? '' : 'disabled'} onclick="goToOrdersPage(${ordersPage.page + 1})">Вперёд →</button>
-    `;
+    renderPager(document.getElementById('ordersPagination'), ordersPage, allOrders.length, {
+        onPage: goToOrdersPage,
+        onSize: (size) => {
+            ordersPage.size = size;
+            ordersPage.page = 0;
+            savePageSize('orders', size);
+            loadOrders();
+        }
+    });
 }
 
 function goToOrdersPage(page) {
     if (page < 0 || page >= ordersPage.totalPages) return;
     ordersPage.page = page;
     loadOrders();
+}
+
+/** Выгрузить в Excel заказы под текущими фильтрами (все страницы). */
+function exportOrders() {
+    window.location.href = OrderAPI.exportUrl({
+        status: ordersPage.status,
+        q: ordersPage.q,
+        assignee: ordersPage.assignee,
+        overdue: ordersPage.overdue
+    });
 }
 
 async function loadServicesForSelect() {
@@ -169,20 +222,25 @@ async function loadServicesForSelect() {
 function renderOrdersTable(orders) {
     const tbody = document.getElementById('ordersTable');
     if (!orders || orders.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="empty">Нет заказов</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" class="empty">Нет заказов</td></tr>';
         return;
     }
 
     tbody.innerHTML = orders.map(order => {
-        const balance = (order.totalPrice || 0) - (order.paidAmount || 0);
+        const balance = (Number(order.totalPrice) || 0) - (Number(order.paidAmount) || 0);
         const balanceStyle = balance > 0 ? 'color:var(--c-danger);font-weight:600;' : 'color:var(--c-success);font-weight:600;';
+        const due = order.dueDate
+            ? `<span class="${order.overdue ? 'due-overdue' : ''}">${formatDueDate(order.dueDate)}</span>${order.overdue ? '<span class="badge-overdue">просрочен</span>' : ''}`
+            : '—';
         return `
         <tr class="row-clickable" onclick="viewOrder(${order.id})" title="Открыть заказ">
-            <td data-label="№ Заказа"><strong>${order.orderNumber}</strong></td>
-            <td data-label="Клиент">${order.clientName || '—'}</td>
+            <td data-label="№ Заказа"><strong>${escHtml(order.orderNumber)}</strong></td>
+            <td data-label="Клиент">${escHtml(order.clientName || '—')}</td>
             <td data-label="Устройство" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-                title="${order.deviceDescription || ''}">${(order.deviceDescription || '—').substring(0,30)}</td>
-            <td data-label="Статус"><span class="status-badge status-${(order.status || 'new').toLowerCase()}">${STATUS_LABELS[order.status] || order.status}</span></td>
+                title="${escHtml(order.deviceDescription || '')}">${escHtml((order.deviceDescription || '—').substring(0,30))}</td>
+            <td data-label="Статус"><span class="status-badge status-${escHtml((order.status || 'new').toLowerCase())}">${escHtml(STATUS_LABELS[order.status] || order.status)}</span></td>
+            <td data-label="Мастер">${escHtml(order.assigneeName || '—')}</td>
+            <td data-label="Срок" style="white-space:nowrap;">${due}</td>
             <td data-label="Сумма"><strong>${formatCurrency(order.totalPrice)}</strong></td>
             <td data-label="Оплачено">${formatCurrency(order.paidAmount)}</td>
             <td data-label="Остаток"><span style="${balanceStyle}">${formatCurrency(balance)}</span></td>
@@ -245,6 +303,7 @@ function selectClient(client) {
     document.getElementById('clientSearch').value = '';
     document.getElementById('clientSearch').hidden = true;
     document.getElementById('clientCreateBox').hidden = true;
+    return loadClientDevices(client.id);
 }
 
 function clearClient() {
@@ -254,6 +313,60 @@ function clearClient() {
     search.hidden = false;
     search.value = '';
     search.focus();
+    formClientDevices = [];
+    document.getElementById('deviceGroup').hidden = true;
+    toggleNewDevice(false);
+}
+
+// ===== УСТРОЙСТВО КЛИЕНТА В ФОРМЕ =====
+
+async function loadClientDevices(clientId, selectId) {
+    formClientDevices = clientId ? await ClientAPI.getDevices(clientId) : [];
+    const select = document.getElementById('orderDevice');
+    select.innerHTML = '<option value="">— не выбрано —</option>';
+    formClientDevices.forEach(d => select.add(new Option(deviceLabel(d), String(d.id))));
+    if (selectId) select.value = String(selectId);
+    document.getElementById('deviceGroup').hidden = !clientId;
+}
+
+function deviceLabel(d) {
+    return [d.kind, d.model].filter(Boolean).join(' · ') + (d.serialNumber ? ` · S/N ${d.serialNumber}` : '');
+}
+
+/** Выбрали устройство — подставить его в описание, если описание ещё пустое. */
+function onOrderDeviceChange() {
+    const id = Number(document.getElementById('orderDevice').value);
+    const d = formClientDevices.find(x => x.id === id);
+    const desc = document.getElementById('deviceDescription');
+    if (d && desc && !desc.value.trim()) {
+        desc.value = [d.kind, d.model].filter(Boolean).join(' ') + ', ';
+        desc.focus();
+    }
+}
+
+function toggleNewDevice(show) {
+    const box = document.getElementById('newDeviceBox');
+    if (!box) return;
+    box.hidden = show === undefined ? !box.hidden : !show;
+    if (!box.hidden) document.getElementById('newDeviceModel').focus();
+    else ['newDeviceKind', 'newDeviceModel', 'newDeviceSerial'].forEach(id => { document.getElementById(id).value = ''; });
+}
+
+async function confirmNewDevice() {
+    const clientId = document.getElementById('clientId').value;
+    const model = document.getElementById('newDeviceModel').value.trim();
+    if (!clientId) { showNotification('Сначала выберите клиента', 'warning'); return; }
+    if (!model) { showNotification('Укажите модель устройства', 'warning'); return; }
+    const created = await ClientAPI.addDevice(clientId, {
+        kind: document.getElementById('newDeviceKind').value.trim() || null,
+        model,
+        serialNumber: document.getElementById('newDeviceSerial').value.trim() || null
+    });
+    if (!created || !created.id) { showNotification('Не удалось добавить устройство', 'error'); return; }
+    toggleNewDevice(false);
+    await loadClientDevices(clientId, created.id);
+    onOrderDeviceChange();
+    showNotification('Устройство добавлено в карточку клиента', 'success');
 }
 
 function startCreateClient(prefillName) {
@@ -404,11 +517,12 @@ function renderOrderLines() {
     box.innerHTML = orderLines.map(line => `
         <div class="order-line" data-temp="${line.tempId}">
             <span class="order-line-name" title="${escHtml(line.name)}">
-                ${line.serviceId ? '' : '<span class="order-line-oneoff">разовая</span>'}${escHtml(line.name)}
+                ${lineTag(line)}${escHtml(line.name)}
             </span>
             <input type="number" data-field="price" min="0" step="50" value="${line.unitPrice}" aria-label="Цена">
             <span class="order-line-qty">
-                <input type="number" data-field="qty" min="1" step="1" value="${line.quantity}" aria-label="Количество">
+                <input type="number" data-field="qty" min="1" step="1" value="${line.quantity}" aria-label="Количество"
+                       ${line.partItemId ? 'disabled title="Деталь со склада — всегда 1 шт."' : ''}>
             </span>
             <button type="button" class="order-line-del" title="Убрать" onclick="removeOrderLine(${line.tempId})">🗑</button>
         </div>
@@ -431,6 +545,12 @@ function renderOrderLines() {
     updateOrderTotal();
 }
 
+/** Метка строки: деталь со склада / разовая позиция / услуга из справочника. */
+function lineTag(line) {
+    if (line.partItemId) return '<span class="order-line-part">деталь</span>';
+    return line.serviceId ? '' : '<span class="order-line-oneoff">разовая</span>';
+}
+
 function removeOrderLine(tempId) {
     orderLines = orderLines.filter(l => l.tempId !== tempId);
     renderOrderLines();
@@ -450,7 +570,8 @@ function updateOrderNetProfitPreview() {
     const el = document.getElementById('orderNetProfit');
     if (!el) return;
     const materialCost = Number(document.getElementById('orderMaterialCost')?.value) || 0;
-    el.textContent = formatCurrency(computeOrderTotal() - materialCost);
+    const partsCost = orderLines.reduce((sum, l) => sum + (Number(l.partCost) || 0), 0);
+    el.textContent = formatCurrency(computeOrderTotal() - materialCost - partsCost);
 }
 
 /** Явная кнопка «вычесть расходники»: пересчитать превью и наглядно подтвердить сумму. */
@@ -477,7 +598,7 @@ async function buildLinesPayload() {
     for (const line of orderLines) {
         let serviceId = line.serviceId;
 
-        if (!serviceId && saveToCatalog && line.name.trim()) {
+        if (!serviceId && !line.partItemId && saveToCatalog && line.name.trim()) {
             const created = await ServiceAPI.create({
                 name: line.name.trim(),
                 basePrice: Number(line.unitPrice) || 0,
@@ -493,9 +614,10 @@ async function buildLinesPayload() {
 
         payload.push({
             service: serviceId ? { id: serviceId } : null,
+            partItemId: line.partItemId || null,
             name: line.name.trim() || 'Позиция',
             unitPrice: Number(line.unitPrice) || 0,
-            quantity: Math.max(1, Math.floor(Number(line.quantity) || 1))
+            quantity: line.partItemId ? 1 : Math.max(1, Math.floor(Number(line.quantity) || 1))
         });
     }
 
@@ -541,34 +663,8 @@ async function viewOrder(id) {
     if (!order) { showNotification('Заказ не найден', 'error'); return; }
 
     currentViewOrderId = id;
-    currentViewOrder   = order;
-
-    togglePrintReceiptBtn(order.status === 'COMPLETED');
-
-    document.getElementById('vOrderNumber').textContent  = order.orderNumber;
-    document.getElementById('vOrderClient').textContent  = order.client
-        ? `${order.client.name} ${order.client.phone ? '· ' + order.client.phone : ''}`
-        : '—';
-    document.getElementById('vOrderDevice').textContent  = order.deviceDescription || '—';
-    document.getElementById('vOrderNotes').textContent   = order.notes || '—';
-    document.getElementById('vOrderTotal').textContent   = formatCurrency(order.totalPrice);
-    document.getElementById('vOrderPaid').textContent    = formatCurrency(order.paidAmount);
-
-    renderViewOrderLines(order);
-
-    const balance = (order.totalPrice || 0) - (order.paidAmount || 0);
-    const balEl = document.getElementById('vOrderBalance');
-    balEl.textContent = formatCurrency(balance);
-    balEl.style.color = balance > 0 ? 'var(--c-danger)' : 'var(--c-success)';
-
-    const materialCost = Number(order.materialCost) || 0;
-    const netProfit = (order.totalPrice || 0) - materialCost;
-    document.getElementById('vOrderMaterialCost').textContent = formatCurrency(materialCost);
-    const profitEl = document.getElementById('vOrderProfit');
-    profitEl.textContent = formatCurrency(netProfit);
-    profitEl.style.color = netProfit < 0 ? 'var(--c-danger)' : 'var(--c-success)';
-
-    document.getElementById('vOrderCreated').textContent = formatDate(order.createdAt);
+    renderOrderDetails(order);
+    cancelAddPart();
 
     renderOrderMedia(order);
     const viewAttachmentInput = document.getElementById('vAttachmentFiles');
@@ -591,6 +687,107 @@ async function viewOrder(id) {
     document.getElementById('viewOrderModal').style.display = 'block';
 }
 
+/**
+ * Заполнить карточку открытого заказа: реквизиты, мастер, срок, гарантия,
+ * суммы, состав, кнопки гарантии и история. Вызывается при открытии и после
+ * любого изменения заказа (сервер возвращает заказ целиком).
+ */
+function renderOrderDetails(order) {
+    currentViewOrder = order;
+    togglePrintReceiptBtn(order.status === 'COMPLETED');
+
+    document.getElementById('viewOrderTitle').textContent = `Заказ ${order.orderNumber}`;
+    document.getElementById('vOrderNumber').textContent  = order.orderNumber;
+    document.getElementById('vOrderClient').textContent  = order.client
+        ? `${order.client.name} ${order.client.phone ? '· ' + order.client.phone : ''}`
+        : '—';
+    document.getElementById('vOrderDevice').textContent  = order.deviceDescription || '—';
+    document.getElementById('vOrderNotes').textContent   = order.notes || '—';
+    document.getElementById('vOrderTotal').textContent   = formatCurrency(order.totalPrice);
+    document.getElementById('vOrderPaid').textContent    = formatCurrency(order.paidAmount);
+    document.getElementById('vOrderCreated').textContent = formatDate(order.createdAt);
+    document.getElementById('vOrderAssignee').textContent = order.assigneeName || '— не назначен —';
+
+    const linkRow = document.getElementById('vOrderDeviceLinkRow');
+    linkRow.hidden = !order.deviceLabel;
+    document.getElementById('vOrderDeviceLink').textContent = order.deviceLabel || '';
+
+    const dueEl = document.getElementById('vOrderDue');
+    dueEl.innerHTML = order.dueDate
+        ? `<span class="${order.overdue ? 'due-overdue' : ''}">${formatDueDate(order.dueDate)}</span>${order.overdue ? '<span class="badge-overdue">просрочен</span>' : ''}`
+        : '— не задан —';
+
+    const warrantyEl = document.getElementById('vOrderWarranty');
+    if (!order.warrantyDays) {
+        warrantyEl.textContent = 'нет';
+    } else if (order.warrantyUntil) {
+        warrantyEl.innerHTML = `${order.warrantyDays} дн. · <span class="warranty-chip ${order.warrantyActive ? '' : 'expired'}">`
+            + `${order.warrantyActive ? 'действует до' : 'истекла'} ${formatDueDate(order.warrantyUntil)}</span>`;
+    } else {
+        warrantyEl.textContent = `${order.warrantyDays} дн. (отсчёт с даты завершения)`;
+    }
+
+    const parentRow = document.getElementById('vOrderWarrantyParentRow');
+    parentRow.hidden = !order.warrantyParentId;
+    if (order.warrantyParentId) {
+        document.getElementById('vOrderWarrantyParent').innerHTML =
+            `<a href="#" onclick="viewOrder(${Number(order.warrantyParentId)});return false;">открыть исходный заказ</a>`;
+    }
+
+    const cardBtn = document.getElementById('btnWarrantyCard');
+    const canCard = order.status === 'COMPLETED' && !!order.warrantyDays;
+    cardBtn.disabled = !canCard;
+    document.getElementById('warrantyCardHint').textContent = canCard
+        ? 'формируется и сохраняется в заказ'
+        : (order.warrantyDays ? 'доступен после статуса «Завершён»' : 'укажите гарантию в заказе');
+    document.getElementById('btnWarrantyClaim').disabled = !!order.warrantyParentId;
+
+    renderViewOrderLines(order);
+
+    const balance = (Number(order.totalPrice) || 0) - (Number(order.paidAmount) || 0);
+    const balEl = document.getElementById('vOrderBalance');
+    balEl.textContent = formatCurrency(balance);
+    balEl.style.color = balance > 0 ? 'var(--c-danger)' : 'var(--c-success)';
+
+    const costs = (Number(order.materialCost) || 0) + (Number(order.partsCost) || 0);
+    const netProfit = Number(order.netProfit);
+    const costEl = document.getElementById('vOrderMaterialCost');
+    costEl.textContent = formatCurrency(costs);
+    costEl.title = `Расходники ${formatCurrency(order.materialCost)} + детали со склада ${formatCurrency(order.partsCost)}`;
+    const profitEl = document.getElementById('vOrderProfit');
+    profitEl.textContent = formatCurrency(netProfit);
+    profitEl.style.color = netProfit < 0 ? 'var(--c-danger)' : 'var(--c-success)';
+
+    const statusSelect = document.getElementById('vOrderStatus');
+    if (statusSelect) statusSelect.value = order.status || 'NEW';
+
+    loadOrderHistory(order.id);
+}
+
+const HISTORY_ICONS = {
+    CREATED: '🆕', EDITED: '✏️', STATUS: '🔄', PAYMENT: '💰', LINES: '🧾',
+    ATTACHMENT: '📎', PART: '📦', WARRANTY: '🛡', DELETED: '🗑'
+};
+
+async function loadOrderHistory(orderId) {
+    const box = document.getElementById('vOrderHistory');
+    if (!box) return;
+    const events = await OrderAPI.getHistory(orderId);
+    if (orderId !== currentViewOrderId) return; // пока грузили, открыли другой заказ
+    if (!events.length) {
+        box.innerHTML = '<li class="order-history-empty">Изменений пока не было (история ведётся с версии 2.1).</li>';
+        return;
+    }
+    box.innerHTML = events.map(e => `
+        <li>
+            <span>${HISTORY_ICONS[e.type] || '•'}</span>
+            <div>
+                <div>${escHtml(e.message)}</div>
+                <div class="oh-meta">${formatDate(e.createdAt)} · ${escHtml(e.username)}</div>
+            </div>
+        </li>`).join('');
+}
+
 function renderViewOrderLines(order) {
     const box = document.getElementById('vOrderLines');
     if (!box) return;
@@ -603,8 +800,8 @@ function renderViewOrderLines(order) {
 
     box.innerHTML = lines.map(l => `
         <div class="order-line" style="grid-template-columns:1fr auto 40px;">
-            <span class="order-line-name" title="${escHtml(l.name)}">
-                ${l.serviceId ? '' : '<span class="order-line-oneoff">разовая</span>'}${escHtml(l.name)}
+            <span class="order-line-name" title="${escHtml(l.name)}${l.partItemId ? ' — закупка ' + formatCurrency(l.partCost) : ''}">
+                ${lineTag(l)}${escHtml(l.name)}
             </span>
             <span style="font-size:13px;color:var(--c-muted);white-space:nowrap;">
                 ${l.quantity > 1 ? l.quantity + ' × ' : ''}${formatCurrency(l.unitPrice)} = <strong style="color:var(--c-text);">${formatCurrency(l.lineTotal)}</strong>
@@ -647,41 +844,165 @@ function setupViewServiceAutocomplete() {
     });
 }
 
-async function addLineToOpenOrder(linePayload) {
-    if (!currentViewOrderId) return;
+async function addLineToOpenOrder(linePayload, successText = 'Услуга добавлена в заказ') {
+    if (!currentViewOrderId) return false;
     const updated = await OrderAPI.addLine(currentViewOrderId, linePayload);
     if (updated && updated.id) {
-        currentViewOrder = updated;
-        afterOpenOrderLinesChanged(updated);
-        showNotification('Услуга добавлена в заказ', 'success');
-    } else {
-        showNotification('Не удалось добавить услугу', 'error');
+        afterOpenOrderChanged(updated);
+        showNotification(successText, 'success');
+        return true;
     }
+    showNotification(updated?.error || 'Не удалось добавить позицию', 'error');
+    return false;
 }
 
 async function deleteLineFromOpenOrder(lineId) {
     if (!currentViewOrderId || !lineId) return;
-    if (!(await confirmAction('Убрать эту позицию из заказа?'))) return;
+    const line = (currentViewOrder?.lines || []).find(l => l.id === lineId);
+    const question = line?.partItemId
+        ? 'Убрать деталь из заказа? Она вернётся на склад.'
+        : 'Убрать эту позицию из заказа?';
+    if (!(await confirmAction(question))) return;
     const updated = await OrderAPI.deleteLine(currentViewOrderId, lineId);
     if (updated && updated.id) {
-        currentViewOrder = updated;
-        afterOpenOrderLinesChanged(updated);
-        showNotification('Позиция убрана', 'success');
+        afterOpenOrderChanged(updated);
+        showNotification(line?.partItemId ? 'Деталь возвращена на склад' : 'Позиция убрана', 'success');
     } else {
         showNotification('Не удалось убрать позицию', 'error');
     }
 }
 
-function afterOpenOrderLinesChanged(order) {
-    renderViewOrderLines(order);
-    document.getElementById('vOrderTotal').textContent = formatCurrency(order.totalPrice);
-    const balance = (order.totalPrice || 0) - (order.paidAmount || 0);
-    const balEl = document.getElementById('vOrderBalance');
-    balEl.textContent = formatCurrency(balance);
-    balEl.style.color = balance > 0 ? 'var(--c-danger)' : 'var(--c-success)';
-
-    // Сумма заказа могла измениться — обновляем текущую страницу таблицы с сервера.
+/** Заказ изменился на сервере — перерисовать карточку и строку в таблице. */
+function afterOpenOrderChanged(order) {
+    renderOrderDetails(order);
     loadOrders();
+}
+
+// ===== ДЕТАЛЬ СО СКЛАДА В ОТКРЫТЫЙ ЗАКАЗ =====
+
+let stockPartsCache = null;
+
+async function loadStockParts() {
+    try {
+        const items = await PartsAPI.getAll('IN_STOCK');
+        // В лоте — продаётся комплектом, в ремонт по одной не ставится.
+        stockPartsCache = (items || []).filter(p => !p.lotId);
+    } catch {
+        stockPartsCache = [];
+    }
+    return stockPartsCache;
+}
+
+function setupViewPartAutocomplete() {
+    const input = document.getElementById('vPartSearch');
+    const menu  = document.getElementById('vPartComboMenu');
+    if (!input || !menu || !window.Autocomplete) return;
+
+    // Склад мог измениться, пока страница открыта — перечитываем при фокусе.
+    input.addEventListener('focus', () => { stockPartsCache = null; });
+
+    viewPartAc = Autocomplete.attach(input, {
+        menu,
+        minChars: 0,
+        emptyText: 'На складе нет подходящих деталей',
+        getItems: async (query) => {
+            const parts = stockPartsCache || await loadStockParts();
+            const q = (query || '').toLowerCase().trim();
+            return parts
+                .filter(p => !q || (p.title || '').toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q))
+                .slice(0, 40)
+                .map(p => ({
+                    id: p.id,
+                    label: p.title,
+                    sublabel: `закупка ${formatCurrency(p.purchasePrice)}`,
+                    group: p.category || 'Без категории',
+                    data: p
+                }));
+        },
+        onSelect: (item) => {
+            input.value = '';
+            viewPartAc.close();
+            startAddPart(item.data);
+        }
+    });
+}
+
+function startAddPart(part) {
+    pendingPart = part;
+    document.getElementById('vPartPriceInfo').innerHTML =
+        `📦 <strong>${escHtml(part.title)}</strong> · закупка ${formatCurrency(part.purchasePrice)}`;
+    const price = document.getElementById('vPartPrice');
+    price.value = Number(part.purchasePrice) || 0;
+    document.getElementById('vPartPriceBox').hidden = false;
+    price.focus();
+    price.select();
+}
+
+function cancelAddPart() {
+    pendingPart = null;
+    const box = document.getElementById('vPartPriceBox');
+    if (box) box.hidden = true;
+}
+
+async function confirmAddPart() {
+    if (!pendingPart) return;
+    const price = Number(document.getElementById('vPartPrice').value);
+    if (!(price >= 0)) { showNotification('Укажите цену для клиента', 'warning'); return; }
+    const ok = await addLineToOpenOrder(
+        { partItemId: pendingPart.id, name: pendingPart.title, unitPrice: price, quantity: 1 },
+        'Деталь поставлена в заказ и списана со склада');
+    if (ok) {
+        stockPartsCache = null;
+        cancelAddPart();
+    }
+}
+
+// ===== ГАРАНТИЯ И ССЫЛКА ДЛЯ КЛИЕНТА =====
+
+function openWarrantyCard() {
+    if (!currentViewOrderId) return;
+    window.open('/api/orders/' + currentViewOrderId + '/warranty', '_blank', 'noopener');
+}
+
+async function createWarrantyClaim() {
+    const order = currentViewOrder;
+    if (!order) return;
+    const until = order.warrantyUntil ? ` Гарантия ${order.warrantyActive ? 'до' : 'истекла'} ${formatDueDate(order.warrantyUntil)}.` : '';
+    if (!(await confirmAction(`Оформить гарантийный случай по заказу ${order.orderNumber}?${until}`,
+        { title: 'Гарантийный случай', confirmText: 'Оформить', danger: false }))) return;
+    const created = await OrderAPI.warrantyClaim(order.id);
+    if (created && created.id) {
+        showNotification(`Создан заказ ${created.orderNumber}`, 'success');
+        loadOrders();
+        viewOrder(created.id);
+    } else {
+        showNotification(created?.error || 'Не удалось оформить гарантийный случай', 'error');
+    }
+}
+
+/** Скопировать ссылку на страницу «Статус ремонта» (клиенту нужен ещё телефон). */
+async function copyClientStatusLink() {
+    const order = currentViewOrder;
+    if (!order) return;
+    const link = `${location.origin}/status?n=${encodeURIComponent(order.orderNumber)}`;
+    let copied = false;
+    try {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+    } catch {
+        // На локальной сети по http буфер обмена недоступен — запасной способ.
+        const ta = document.createElement('textarea');
+        ta.value = link;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch { copied = false; }
+        ta.remove();
+    }
+    showNotification(copied
+        ? `Ссылка скопирована: ${link} — клиент вводит последние 4 цифры телефона`
+        : `Ссылка для клиента: ${link}`, copied ? 'success' : 'info');
 }
 
 function closeViewOrderModal() {
@@ -689,6 +1010,7 @@ function closeViewOrderModal() {
     clearPendingFiles('vAttachmentFiles');
     renderSelectedFileList('vAttachmentFiles', 'vAttachmentFilesList');
     resetUploadProgress('view');
+    cancelAddPart();
     currentViewOrderId = null;
     currentViewOrder   = null;
 }
@@ -726,12 +1048,12 @@ async function saveOrderStatus() {
         const result = await OrderAPI.updateStatus(currentViewOrderId, newStatus);
         if (result && result.id) {
             showNotification(`Статус изменён: ${STATUS_LABELS[newStatus] || newStatus}`, 'success');
-            togglePrintReceiptBtn(newStatus === 'COMPLETED');
-            if (currentViewOrder) currentViewOrder.status = newStatus;
+            // Сервер вернул заказ без строк в нужном виде не всегда — перечитываем целиком.
+            const fresh = await OrderAPI.getById(currentViewOrderId);
+            if (fresh && fresh.id) renderOrderDetails(fresh);
             loadOrders();
-            document.getElementById('viewOrderTitle').textContent = `Заказ ${result.orderNumber}`;
         } else {
-            showNotification('Не удалось изменить статус', 'error');
+            showNotification(result?.error || 'Не удалось изменить статус', 'error');
         }
     } catch (error) {
         console.error('Error updating status:', error);
@@ -753,15 +1075,12 @@ async function addPaymentFromModal() {
         if (result && result.id) {
             showNotification(`Оплата ${formatCurrency(amount)} добавлена`, 'success');
             document.getElementById('vPaymentAmount').value = '';
-            document.getElementById('vOrderPaid').textContent = formatCurrency(result.paidAmount);
-            const balance = (result.totalPrice || 0) - (result.paidAmount || 0);
-            const balEl = document.getElementById('vOrderBalance');
-            balEl.textContent = formatCurrency(balance);
-            balEl.style.color = balance > 0 ? 'var(--c-danger)' : 'var(--c-success)';
+            const fresh = await OrderAPI.getById(currentViewOrderId);
+            if (fresh && fresh.id) renderOrderDetails(fresh);
             loadPaymentHistory(currentViewOrderId);
             loadOrders();
         } else {
-            showNotification('Ошибка при добавлении оплаты', 'error');
+            showNotification(result?.error || 'Ошибка при добавлении оплаты', 'error');
         }
     } catch (error) {
         console.error('Error adding payment:', error);
@@ -790,7 +1109,7 @@ async function loadPaymentHistory(orderId) {
         <div class="payment-history-row">
             <span class="payment-history-amount">${formatCurrency(p.amount)}</span>
             <span class="payment-history-meta">${PAYMENT_METHOD_LABELS[p.method] || p.method} · ${formatDate(p.paymentDate)}</span>
-            <button type="button" class="payment-history-del" title="Удалить платёж" onclick="deletePaymentFromHistory(${p.id})">🗑</button>
+            ${IS_ADMIN ? `<button type="button" class="payment-history-del" title="Удалить платёж (только администратор)" onclick="deletePaymentFromHistory(${p.id})">🗑</button>` : ''}
         </div>
     `).join('');
 }
@@ -802,11 +1121,8 @@ async function deletePaymentFromHistory(paymentId) {
     const result = await OrderAPI.deletePayment(currentViewOrderId, paymentId);
     if (result && result.id) {
         showNotification('Платёж удалён', 'success');
-        document.getElementById('vOrderPaid').textContent = formatCurrency(result.paidAmount);
-        const balance = (result.totalPrice || 0) - (result.paidAmount || 0);
-        const balEl = document.getElementById('vOrderBalance');
-        balEl.textContent = formatCurrency(balance);
-        balEl.style.color = balance > 0 ? 'var(--c-danger)' : 'var(--c-success)';
+        const fresh = await OrderAPI.getById(currentViewOrderId);
+        if (fresh && fresh.id) renderOrderDetails(fresh);
         loadPaymentHistory(currentViewOrderId);
         loadOrders();
     } else {
@@ -834,6 +1150,14 @@ function resetOrderForm() {
     document.getElementById('clientSearch').value = '';
     cancelCreateClient();
 
+    formClientDevices = [];
+    document.getElementById('orderDevice').innerHTML = '<option value="">— не выбрано —</option>';
+    document.getElementById('deviceGroup').hidden = true;
+    toggleNewDevice(false);
+    document.getElementById('orderAssignee').value = '';
+    document.getElementById('orderDueDate').value = '';
+    document.getElementById('orderWarrantyDays').value = '';
+
     orderLines = [];
     renderOrderLines();
     const saveToggle = document.getElementById('saveNewToCatalog');
@@ -848,6 +1172,9 @@ function resetOrderForm() {
 
 function openCreateOrderForm() {
     resetOrderForm();
+    // По умолчанию мастер — тот, кто оформляет заказ (можно сменить).
+    const me = currentStaffId();
+    if (me) document.getElementById('orderAssignee').value = String(me);
     document.getElementById('orderModalTitle').textContent = '➕ Новый заказ';
     document.getElementById('createOrderModal').style.display = 'block';
     setTimeout(() => document.getElementById('clientSearch')?.focus(), 50);
@@ -876,12 +1203,21 @@ async function submitOrder(event) {
     const notes = document.getElementById('orderNotes').value.trim();
     const materialCost = Math.max(0, Number(document.getElementById('orderMaterialCost').value) || 0);
     const lines = await buildLinesPayload();
+    const assigneeId = Number(document.getElementById('orderAssignee').value) || null;
+    const deviceId = Number(document.getElementById('orderDevice').value) || null;
+    const dueDate = document.getElementById('orderDueDate').value || null;
+    const warrantyRaw = document.getElementById('orderWarrantyDays').value.trim();
+    const warrantyDays = warrantyRaw === '' ? null : Math.max(0, Math.floor(Number(warrantyRaw) || 0));
 
     const basePayload = {
         client: { id: clientId },
         deviceDescription,
         notes: notes || null,
         materialCost,
+        assigneeId,
+        deviceId,
+        dueDate,
+        warrantyDays,
         lines
     };
 
@@ -894,7 +1230,7 @@ async function submitOrder(event) {
                 closeCreateOrderForm();
                 loadOrders();
             } else {
-                showNotification('Ошибка при обновлении заказа', 'error');
+                showNotification(result?.error || 'Ошибка при обновлении заказа', 'error');
             }
         } else {
             const result = await OrderAPI.create({ ...basePayload, status: 'NEW', paidAmount: 0 });
@@ -904,7 +1240,7 @@ async function submitOrder(event) {
                 closeCreateOrderForm();
                 loadOrders();
             } else {
-                showNotification('Ошибка при создании заказа', 'error');
+                showNotification(result?.error || 'Ошибка при создании заказа', 'error');
             }
         }
     } catch (error) {
@@ -922,14 +1258,20 @@ async function editOrder(id) {
     document.getElementById('orderModalTitle').textContent = `✏️ Редактирование заказа ${order.orderNumber}`;
     document.getElementById('createOrderModal').style.display = 'block';
 
-    if (order.client) selectClient(order.client);
+    if (order.client) await selectClient(order.client);
+    if (order.deviceId) document.getElementById('orderDevice').value = String(order.deviceId);
     document.getElementById('deviceDescription').value = order.deviceDescription || '';
     document.getElementById('orderNotes').value = order.notes || '';
     document.getElementById('orderMaterialCost').value = Number(order.materialCost) || 0;
+    document.getElementById('orderAssignee').value = order.assigneeId ? String(order.assigneeId) : '';
+    document.getElementById('orderDueDate').value = order.dueDate ? String(order.dueDate).slice(0, 10) : '';
+    document.getElementById('orderWarrantyDays').value = order.warrantyDays ?? '';
 
     orderLines = (order.lines || []).map(l => ({
         tempId: ++lineTempSeq,
         serviceId: l.serviceId || null,
+        partItemId: l.partItemId || null,
+        partCost: Number(l.partCost) || 0,
         name: l.name,
         unitPrice: Number(l.unitPrice) || 0,
         quantity: Math.max(1, Number(l.quantity) || 1)
@@ -947,6 +1289,8 @@ function searchOrders() {
 
 function filterOrders() {
     ordersPage.status = document.getElementById('statusFilter')?.value || '';
+    ordersPage.assignee = document.getElementById('assigneeFilter')?.value || '';
+    ordersPage.overdue = !!document.getElementById('overdueFilter')?.checked;
     ordersPage.page = 0;
     loadOrders();
 }
@@ -1185,6 +1529,7 @@ async function uploadAttachmentsFromView() {
         const updatedOrder = await uploadAttachmentsWithProgress(currentViewOrderId, validation.files, 'view');
         notify('Вложения загружены', 'success');
         renderOrderMedia(updatedOrder || {});
+        loadOrderHistory(currentViewOrderId);
         if (input) input.value = '';
         clearPendingFiles('vAttachmentFiles');
         renderSelectedFileList('vAttachmentFiles', 'vAttachmentFilesList');
@@ -1332,6 +1677,7 @@ async function deleteOrderAttachment(attachmentUrl) {
         const updatedOrder = await OrderAPI.deleteAttachment(currentViewOrderId, attachmentUrl);
         showNotification('Вложение удалено', 'success');
         renderOrderMedia(updatedOrder || {});
+        loadOrderHistory(currentViewOrderId);
         // Вложения не показаны в таблице списка — обновлять allOrders не нужно.
     } catch (error) {
         console.error('Error deleting attachment:', error);
@@ -1491,10 +1837,9 @@ function setRField(id, value) {
     if (el) el.textContent = value;
 }
 
+/** Экранирование для innerHTML и атрибутов (кавычки тоже — см. ui-common.js). */
 function escHtml(str) {
-    const d = document.createElement('div');
-    d.appendChild(document.createTextNode(str == null ? '' : str));
-    return d.innerHTML;
+    return escapeHtml(str);
 }
 
 function printReceiptDirect() {

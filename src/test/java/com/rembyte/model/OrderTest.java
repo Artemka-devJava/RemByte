@@ -1,5 +1,6 @@
 package com.rembyte.model;
 
+import com.rembyte.model.Money;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -15,7 +16,7 @@ class OrderTest {
     private static OrderLine line(String name, double price, int qty) {
         OrderLine l = new OrderLine();
         l.setName(name);
-        l.setUnitPrice(price);
+        l.setUnitPrice(Money.of(price));
         l.setQuantity(qty);
         return l;
     }
@@ -25,7 +26,7 @@ class OrderTest {
         Order order = new Order();
         order.setLines(List.of(line("A", 100.0, 2), line("B", 50.0, 3)));
 
-        assertThat(order.getTotalPrice()).isEqualTo(350.0);
+        assertThat(order.getTotalPrice()).isEqualByComparingTo(Money.of(350.0));
     }
 
     @Test
@@ -44,7 +45,7 @@ class OrderTest {
         order.setLines(null);
 
         assertThat(order.getLines()).isEmpty();
-        assertThat(order.getTotalPrice()).isEqualTo(0.0);
+        assertThat(order.getTotalPrice()).isEqualByComparingTo(Money.of(0.0));
     }
 
     @Test
@@ -55,7 +56,7 @@ class OrderTest {
 
         assertThat(order.getLines()).hasSize(2);
         assertThat(order.getLines().get(1).getSortOrder()).isEqualTo(1);
-        assertThat(order.getTotalPrice()).isEqualTo(200.0);
+        assertThat(order.getTotalPrice()).isEqualByComparingTo(Money.of(200.0));
     }
 
     @Test
@@ -68,7 +69,7 @@ class OrderTest {
         order.setLines(List.of(a, b));
 
         assertThat(order.removeLine(2L)).isTrue();
-        assertThat(order.getTotalPrice()).isEqualTo(100.0);
+        assertThat(order.getTotalPrice()).isEqualByComparingTo(Money.of(100.0));
         assertThat(order.removeLine(999L)).isFalse();
     }
 
@@ -77,25 +78,25 @@ class OrderTest {
         Order order = new Order();
         order.setLines(List.of(line("A", 1000, 1)));
 
-        order.setPaidAmount(0.0);
+        order.setPaidAmount(Money.of(0.0));
         assertThat(order.getPaymentStatus()).isEqualTo("Не оплачено");
 
-        order.setPaidAmount(400.0);
+        order.setPaidAmount(Money.of(400.0));
         assertThat(order.getPaymentStatus()).isEqualTo("Частично оплачено");
-        assertThat(order.getBalance()).isEqualTo(600.0);
+        assertThat(order.getBalance()).isEqualByComparingTo(Money.of(600.0));
 
-        order.setPaidAmount(1000.0);
+        order.setPaidAmount(Money.of(1000.0));
         assertThat(order.getPaymentStatus()).isEqualTo("Оплачено");
-        assertThat(order.getBalance()).isEqualTo(0.0);
+        assertThat(order.getBalance()).isEqualByComparingTo(Money.of(0.0));
     }
 
     @Test
     void balanceNeverGoesNegativeOnOverpayment() {
         Order order = new Order();
         order.setLines(List.of(line("A", 100, 1)));
-        order.setPaidAmount(250.0);
+        order.setPaidAmount(Money.of(250.0));
 
-        assertThat(order.getBalance()).isEqualTo(0.0);
+        assertThat(order.getBalance()).isEqualByComparingTo(Money.of(0.0));
         assertThat(order.getPaymentStatus()).isEqualTo("Оплачено");
     }
 
@@ -123,5 +124,75 @@ class OrderTest {
         assertThat(order.removeAttachmentUrl("/missing")).isFalse();
         assertThat(order.getPhotoUrls()).containsExactly("/p.jpg");
         assertThat(order.getFileUrls()).containsExactly("/doc.pdf");
+    }
+
+    /** Регресс double: 0.1 + 0.2 давало 0.30000000000000004 в суммах. */
+    @Test
+    void moneyIsExactToTheKopeck() {
+        Order order = new Order();
+        order.setLines(List.of(line("A", 0.1, 1), line("B", 0.2, 1)));
+
+        assertThat(order.getTotalPrice()).isEqualTo(new java.math.BigDecimal("0.30"));
+    }
+
+    @Test
+    void overdueOnlyWhenDuePassedAndStillInWork() {
+        Order order = new Order();
+        order.setStatus("IN_PROGRESS");
+        order.setDueDate(java.time.LocalDate.now().minusDays(1));
+        assertThat(order.isOverdue()).isTrue();
+
+        order.setStatus("READY");
+        assertThat(order.isOverdue()).as("готов — уже не просрочен").isFalse();
+
+        order.setStatus("NEW");
+        order.setDueDate(java.time.LocalDate.now());
+        assertThat(order.isOverdue()).as("сегодня — ещё в срок").isFalse();
+
+        order.setDueDate(null);
+        assertThat(order.isOverdue()).isFalse();
+    }
+
+    @Test
+    void warrantyRunsFromCompletionDate() {
+        Order order = new Order();
+        order.setWarrantyDays(30);
+        assertThat(order.getWarrantyUntil()).as("не завершён — гарантия ещё не началась").isNull();
+
+        order.setCompletedAt(java.time.LocalDateTime.now().minusDays(10));
+        assertThat(order.getWarrantyUntil()).isEqualTo(java.time.LocalDate.now().plusDays(20));
+        assertThat(order.isWarrantyActive()).isTrue();
+
+        order.setCompletedAt(java.time.LocalDateTime.now().minusDays(31));
+        assertThat(order.isWarrantyActive()).isFalse();
+
+        order.setWarrantyDays(0);
+        assertThat(order.getWarrantyDays()).as("0 = без гарантии").isNull();
+    }
+
+    @Test
+    void netProfitSubtractsMaterialsAndStockPartsCost() {
+        PartItem ssd = new PartItem();
+        ssd.setTitle("SSD");
+        ssd.setPurchasePrice(Money.of(1500));
+
+        OrderLine work = line("Установка", 1000, 1);
+        OrderLine part = line("SSD", 2500, 1);
+        part.setPartItem(ssd);
+
+        Order order = new Order();
+        order.setLines(List.of(work, part));
+        order.setMaterialCost(Money.of(100));
+
+        assertThat(order.getTotalPrice()).isEqualByComparingTo("3500");
+        assertThat(order.getPartsCost()).isEqualByComparingTo("1500");
+        assertThat(order.getNetProfit()).isEqualByComparingTo("1900"); // 3500 − 100 − 1500
+    }
+
+    @Test
+    void negativeMaterialCostIsClampedToZero() {
+        Order order = new Order();
+        order.setMaterialCost(Money.of(-50));
+        assertThat(order.getMaterialCost()).isEqualByComparingTo("0");
     }
 }

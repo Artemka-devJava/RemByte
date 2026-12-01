@@ -22,7 +22,7 @@
 
     <main class="content">
       <div class="search-bar">
-        <input type="text" id="searchOrder" placeholder="Поиск по номеру заказа или клиенту...">
+        <input type="text" id="searchOrder" placeholder="Поиск: номер заказа, клиент, телефон, модель или серийный номер…">
         <button onclick="searchOrders()">🔍 Найти</button>
       </div>
 
@@ -37,6 +37,15 @@
           <option value="COMPLETED">Завершён</option>
           <option value="CANCELLED">Отменён</option>
         </select>
+        <label>Мастер:</label>
+        <select id="assigneeFilter" onchange="filterOrders()">
+          <option value="">Все</option>
+          <option value="me">Мои заказы</option>
+        </select>
+        <label class="filter-check"><input type="checkbox" id="overdueFilter" onchange="filterOrders()"> Только просроченные</label>
+        <div class="toolbar-right">
+          <button class="btn btn-sm btn-secondary" type="button" onclick="exportOrders()" title="Выгрузить заказы под текущими фильтрами">⬇ Excel</button>
+        </div>
       </div>
 
       <div class="card">
@@ -48,6 +57,8 @@
                 <th>Клиент</th>
                 <th>Устройство</th>
                 <th>Статус</th>
+                <th>Мастер</th>
+                <th class="sortable" onclick="sortOrdersBy('dueDate')">Срок<span class="sort-arrow" id="sortArrow-dueDate"></span></th>
                 <th class="sortable" onclick="sortOrdersBy('totalPrice')">Сумма<span class="sort-arrow" id="sortArrow-totalPrice"></span></th>
                 <th class="sortable" onclick="sortOrdersBy('paidAmount')">Оплачено<span class="sort-arrow" id="sortArrow-paidAmount"></span></th>
                 <th>Остаток</th>
@@ -57,7 +68,7 @@
               </tr>
             </thead>
             <tbody id="ordersTable">
-              <tr><td colspan="9" class="empty">Загрузка заказов...</td></tr>
+              <tr><td colspan="12" class="empty">Загрузка заказов...</td></tr>
             </tbody>
           </table>
         </div>
@@ -86,9 +97,29 @@
           <span class="order-detail-label">Клиент</span>
           <span class="order-detail-value" id="vOrderClient">—</span>
         </div>
+        <div class="order-detail-row" id="vOrderDeviceLinkRow" hidden>
+          <span class="order-detail-label">Устройство клиента</span>
+          <span class="order-detail-value" id="vOrderDeviceLink">—</span>
+        </div>
         <div class="order-detail-row">
-          <span class="order-detail-label">Устройство</span>
+          <span class="order-detail-label">Проблема</span>
           <span class="order-detail-value" id="vOrderDevice">—</span>
+        </div>
+        <div class="order-detail-row">
+          <span class="order-detail-label">Мастер</span>
+          <span class="order-detail-value" id="vOrderAssignee">—</span>
+        </div>
+        <div class="order-detail-row">
+          <span class="order-detail-label">Срок готовности</span>
+          <span class="order-detail-value" id="vOrderDue">—</span>
+        </div>
+        <div class="order-detail-row">
+          <span class="order-detail-label">Гарантия</span>
+          <span class="order-detail-value" id="vOrderWarranty">—</span>
+        </div>
+        <div class="order-detail-row" id="vOrderWarrantyParentRow" hidden>
+          <span class="order-detail-label">Гарантийный случай</span>
+          <span class="order-detail-value" id="vOrderWarrantyParent">—</span>
         </div>
         <div class="order-detail-row">
           <span class="order-detail-label">Заметки</span>
@@ -114,7 +145,7 @@
           <span class="order-stat-value" id="vOrderBalance">—</span>
         </div>
         <div class="order-stat-card">
-          <span class="order-stat-label">Расходники</span>
+          <span class="order-stat-label">Расходники и детали</span>
           <span class="order-stat-value" id="vOrderMaterialCost">—</span>
         </div>
         <div class="order-stat-card">
@@ -140,6 +171,27 @@
         </div>
       </div>
 
+      <div class="form-group order-action-row">
+        <div class="order-action-item">
+          <button class="btn btn-secondary" type="button" id="btnWarrantyCard" onclick="openWarrantyCard()">
+            🛡 Гарантийный талон (PDF)
+          </button>
+          <small class="upload-hint" id="warrantyCardHint">для завершённого заказа с гарантией</small>
+        </div>
+        <div class="order-action-item">
+          <button class="btn btn-secondary" type="button" id="btnWarrantyClaim" onclick="createWarrantyClaim()">
+            🔁 Гарантийный случай
+          </button>
+          <small class="upload-hint">новый заказ того же клиента и устройства</small>
+        </div>
+        <div class="order-action-item">
+          <button class="btn btn-secondary" type="button" onclick="copyClientStatusLink()">
+            🔗 Ссылка для клиента
+          </button>
+          <small class="upload-hint">страница статуса: номер + 4 цифры телефона</small>
+        </div>
+      </div>
+
       <hr class="order-detail-divider">
 
       <!-- Состав заказа -->
@@ -150,6 +202,20 @@
           <input type="text" id="vServiceSearch" placeholder="➕ Добавить услугу в заказ…">
           <div id="vServiceComboMenu" class="combo-menu" hidden></div>
         </div>
+        <div class="combo" id="vPartCombo" style="margin-top:8px;">
+          <input type="text" id="vPartSearch" placeholder="📦 Поставить деталь со склада…">
+          <div id="vPartComboMenu" class="combo-menu" hidden></div>
+        </div>
+        <div id="vPartPriceBox" class="inline-create" hidden>
+          <div id="vPartPriceInfo" style="font-size:13px;margin-bottom:6px;"></div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label for="vPartPrice" style="font-size:13px;white-space:nowrap;">Цена для клиента, ₽:</label>
+            <input type="number" id="vPartPrice" min="0" step="10" style="flex:1;">
+            <button type="button" class="btn btn-sm btn-primary" onclick="confirmAddPart()">Поставить</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="cancelAddPart()">Отмена</button>
+          </div>
+        </div>
+        <small class="upload-hint">Деталь уходит со склада по закупочной цене; убрали из заказа — вернётся на склад.</small>
       </div>
 
       <!-- Смена статуса -->
@@ -213,9 +279,14 @@
           <button id="vUploadAttachmentsBtn" class="btn btn-secondary" type="button" onclick="uploadAttachmentsFromView()">📎 Загрузить файлы</button>
         </div>
       </div>
+
+      <div class="form-group">
+        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">История изменений:</label>
+        <ul id="vOrderHistory" class="order-history"><li class="order-history-empty">—</li></ul>
+      </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-danger"    onclick="deleteCurrentOrder()" style="margin-right:auto;">🗑 Удалить заказ</button>
+      <button class="btn btn-danger"    onclick="deleteCurrentOrder()" style="margin-right:auto;" sec:authorize="hasRole('ADMIN')">🗑 Удалить заказ</button>
       <button class="btn btn-secondary" onclick="closeViewOrderModal()">Закрыть</button>
       <button class="btn btn-accent"    id="btnPrintReceipt" onclick="openCurrentReceipt()" style="display:none;">🧾 Напечатать чек</button>
       <button class="btn btn-secondary" onclick="openEditFromView()">✏️ Редактировать</button>
@@ -253,9 +324,45 @@
             </div>
           </div>
         </div>
+        <div class="form-group" id="deviceGroup" hidden>
+          <label>Устройство клиента:</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="orderDevice" style="flex:1;" onchange="onOrderDeviceChange()">
+              <option value="">— не выбрано —</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="toggleNewDevice()" title="Добавить устройство в карточку клиента">＋ Новое</button>
+          </div>
+          <div id="newDeviceBox" class="inline-create" hidden>
+            <div class="inline-create-grid" style="grid-template-columns:120px 1fr 150px;">
+              <input type="text" id="newDeviceKind" list="orderDevKinds" placeholder="Тип">
+              <input type="text" id="newDeviceModel" placeholder="Модель">
+              <input type="text" id="newDeviceSerial" placeholder="Серийный №">
+            </div>
+            <datalist id="orderDevKinds"><option>Ноутбук</option><option>ПК</option><option>Моноблок</option><option>Телефон</option><option>Планшет</option></datalist>
+            <div class="inline-create-actions">
+              <button type="button" class="btn btn-sm btn-primary" onclick="confirmNewDevice()">Добавить и выбрать</button>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="toggleNewDevice(false)">Отмена</button>
+            </div>
+          </div>
+          <small class="upload-hint">По устройству видна вся история его ремонтов (карточка клиента, поиск по серийному номеру).</small>
+        </div>
         <div class="form-group">
           <label>Описание устройства и проблемы:</label>
           <textarea id="deviceDescription" required placeholder="Ноутбук Dell, не включается..."></textarea>
+        </div>
+        <div class="order-form-grid">
+          <div class="form-group">
+            <label>Мастер:</label>
+            <select id="orderAssignee"><option value="">— не назначен —</option></select>
+          </div>
+          <div class="form-group">
+            <label>Срок готовности:</label>
+            <input type="date" id="orderDueDate">
+          </div>
+          <div class="form-group">
+            <label>Гарантия, дней:</label>
+            <input type="number" id="orderWarrantyDays" min="0" step="1" placeholder="из услуг или пусто">
+          </div>
         </div>
         <div class="form-group">
           <label>Услуги и работы:</label>

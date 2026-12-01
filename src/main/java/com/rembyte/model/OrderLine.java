@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
+
 /**
  * Строка заказа — одна позиция (услуга или разовая работа).
  * <p>
@@ -14,7 +16,7 @@ import jakarta.persistence.*;
  */
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "order"})
 @Entity
-@Table(name = "order_lines")
+@Table(name = "order_lines", indexes = @Index(name = "idx_order_lines_part_item", columnList = "part_item_id"))
 public class OrderLine {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -35,12 +37,26 @@ public class OrderLine {
     @JoinColumn(name = "service_id")
     private RepairService service;
 
+    /**
+     * Деталь со склада «Комплектующие», поставленная в ремонт этой строкой.
+     * null — обычная услуга/работа. Наружу — partItemId/partCost.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "part_item_id")
+    @JsonIgnore
+    private PartItem partItem;
+
+    /** id детали из JSON формы (сервис превращает его в связь). */
+    @Transient
+    @JsonIgnore
+    private Long partItemIdInput;
+
     /** Снимок названия на момент добавления. */
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false)
-    private Double unitPrice = 0.0;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal unitPrice = Money.ZERO;
 
     @Column(nullable = false)
     private Integer quantity = 1;
@@ -62,8 +78,8 @@ public class OrderLine {
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
 
-    public Double getUnitPrice() { return unitPrice; }
-    public void setUnitPrice(Double unitPrice) { this.unitPrice = unitPrice == null ? 0.0 : unitPrice; }
+    public BigDecimal getUnitPrice() { return unitPrice; }
+    public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = Money.nz(unitPrice); }
 
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) {
@@ -73,15 +89,31 @@ public class OrderLine {
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder == null ? 0 : sortOrder; }
 
+    public PartItem getPartItem() { return partItem; }
+    public void setPartItem(PartItem partItem) { this.partItem = partItem; }
+
+    @JsonProperty("partItemId")
+    public Long getPartItemId() { return partItem != null ? partItem.getId() : partItemIdInput; }
+    @JsonProperty("partItemId")
+    public void setPartItemId(Long id) { this.partItemIdInput = id; }
+
+    /** Себестоимость детали в строке (закупочная цена × количество), иначе 0. */
+    @Transient
+    @JsonProperty("partCost")
+    public BigDecimal getPartCost() {
+        if (partItem == null) return Money.ZERO;
+        int qty = quantity == null ? 1 : quantity;
+        return Money.nz(partItem.getPurchasePrice()).multiply(BigDecimal.valueOf(qty));
+    }
+
     /** Удобно для фронтенда: id связанной услуги без раскрытия всего объекта. */
     @JsonProperty("serviceId")
     public Long getServiceId() { return service != null ? service.getId() : null; }
 
     @Transient
     @JsonProperty("lineTotal")
-    public Double getLineTotal() {
-        double price = unitPrice == null ? 0.0 : unitPrice;
+    public BigDecimal getLineTotal() {
         int qty = quantity == null ? 1 : quantity;
-        return price * qty;
+        return Money.nz(unitPrice).multiply(BigDecimal.valueOf(qty));
     }
 }

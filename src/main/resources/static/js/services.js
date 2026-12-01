@@ -12,13 +12,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadServices();
 });
 
-// ===== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ =====
-
-/** Экранирует строку для вставки в HTML-атрибут onclick='...' */
-function escapeAttr(str) {
-    if (!str) return '';
-    return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
 
 // ===== КАТЕГОРИИ =====
 
@@ -48,9 +41,9 @@ function renderCategoryChips() {
             <span>${c.icon || '🔧'}</span>
             <span>${c.name}</span>
             <button class="cat-chip-edit" title="Редактировать"
-                    onclick="openEditCategoryModal(${c.id}, '${escapeAttr(c.name)}', '${escapeAttr(c.icon || '🔧')}')">✏️</button>
+                    onclick="openEditCategoryModal(${c.id}, ${jsArg(c.name)}, ${jsArg(c.icon || '🔧')})">✏️</button>
             <button class="cat-chip-del"  title="Удалить"
-                    onclick="deleteCategory(${c.id}, '${escapeAttr(c.name)}')">✕</button>
+                    onclick="deleteCategory(${c.id}, ${jsArg(c.name)})">✕</button>
         </span>
     `).join('');
 }
@@ -210,7 +203,7 @@ function renderServicesTable(services) {
             </td>
             <td style="white-space:nowrap;">
                 <button class="btn btn-sm btn-secondary" onclick="editService(${service.id})">✏️</button>
-                <button class="btn btn-sm btn-danger"    onclick="deleteService(${service.id}, '${escapeAttr(service.name)}')">🗑</button>
+                <button class="btn btn-sm btn-danger"    onclick="deleteService(${service.id}, ${jsArg(service.name)})">🗑</button>
             </td>
         </tr>
     `).join('');
@@ -242,6 +235,7 @@ async function editService(id) {
         document.getElementById('serviceName').value              = s.name;
         document.getElementById('serviceDescription').value       = s.description || '';
         document.getElementById('servicePrice').value             = s.basePrice;
+        document.getElementById('serviceWarrantyDays').value      = s.warrantyDays ?? '';
         const activeChk = document.getElementById('serviceIsActive');
         if (activeChk) activeChk.checked = s.isActive !== false;
 
@@ -277,7 +271,10 @@ async function submitService(event) {
         return;
     }
 
-    const payload = { name, description, category, basePrice, isActive };
+    const warrantyRaw = document.getElementById('serviceWarrantyDays').value.trim();
+    const warrantyDays = warrantyRaw === '' ? null : Math.max(0, Math.floor(Number(warrantyRaw) || 0)) || null;
+
+    const payload = { name, description, category, basePrice, isActive, warrantyDays };
 
     try {
         let res;

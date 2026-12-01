@@ -1,0 +1,37 @@
+# ============================================================
+# FixByte CRM — HTTPS (Caddy) поверх основного docker-compose.yml
+#
+#   cd deploy
+#   # в .env: CRM_SITE_ADDRESS=crm.example.ru   (или https://192.168.1.242 и CRM_TLS=internal)
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+#
+# Приложение больше не публикует порт 9087 наружу — вход только через
+# https (Caddy, порты 80/443). Нужен Docker Compose 2.24+ (тег !reset).
+# ============================================================
+
+services:
+  app:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.8
+    container_name: fixbyte-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CRM_SITE_ADDRESS: ${CRM_SITE_ADDRESS:?Укажите CRM_SITE_ADDRESS в .env}
+      CRM_TLS: ${CRM_TLS:?Укажите CRM_TLS в .env: email для Let's Encrypt или internal}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [crm_net]
+    depends_on:
+      - app
+
+volumes:
+  caddy-data:
+  caddy-config:

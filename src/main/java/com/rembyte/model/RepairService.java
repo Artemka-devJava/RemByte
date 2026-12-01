@@ -3,6 +3,8 @@ package com.rembyte.model;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
+
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @Entity
 @Table(name = "services")
@@ -17,18 +19,25 @@ public class RepairService {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(nullable = false)
-    private Double basePrice;
+    @Column(nullable = false, precision = Money.PRECISION, scale = Money.SCALE)
+    private BigDecimal basePrice;
 
     @Column(nullable = false)
     private String category;
 
     private Boolean isActive = true;
 
+    /**
+     * Гарантия на работу, дней. Подставляется в заказ по умолчанию (берётся
+     * максимум по услугам заказа). {@code null} — без гарантии.
+     */
+    @Column(name = "warranty_days")
+    private Integer warrantyDays;
+
     public RepairService() {}
-    public RepairService(String name, Double basePrice, String category) {
+    public RepairService(String name, BigDecimal basePrice, String category) {
         this.name = name;
-        this.basePrice = basePrice;
+        this.basePrice = Money.scale(basePrice);
         this.category = category;
     }
 
@@ -41,8 +50,13 @@ public class RepairService {
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
 
-    public Double getBasePrice() { return basePrice; }
-    public void setBasePrice(Double basePrice) { this.basePrice = basePrice; }
+    public BigDecimal getBasePrice() { return basePrice; }
+    public void setBasePrice(BigDecimal basePrice) { this.basePrice = Money.scale(basePrice); }
+
+    public Integer getWarrantyDays() { return warrantyDays; }
+    public void setWarrantyDays(Integer warrantyDays) {
+        this.warrantyDays = warrantyDays == null || warrantyDays <= 0 ? null : warrantyDays;
+    }
 
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
@@ -52,7 +66,7 @@ public class RepairService {
 
     @Override
     public String toString() {
-        return String.format("%s (%.0f₽)", name, basePrice);
+        return String.format("%s (%s₽)", name, basePrice == null ? "0" : basePrice.stripTrailingZeros().toPlainString());
     }
 }
 

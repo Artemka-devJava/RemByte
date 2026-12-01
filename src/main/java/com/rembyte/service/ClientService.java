@@ -4,6 +4,7 @@ import com.rembyte.model.Client;
 import com.rembyte.model.ClientDevice;
 import com.rembyte.model.ClientNote;
 import com.rembyte.model.ClientPhoto;
+import com.rembyte.model.Money;
 import com.rembyte.model.Order;
 import com.rembyte.repository.ClientDeviceRepository;
 import com.rembyte.repository.ClientNoteRepository;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -165,10 +167,10 @@ public class ClientService {
 
     public ClientSummary summary(Long clientId) {
         List<Order> orders = orderRepository.findByClientId(clientId);
-        double revenue = orders.stream().mapToDouble(o -> nz(o.getTotalPrice())).sum();
-        double debt = orders.stream()
-                .mapToDouble(o -> Math.max(0, nz(o.getTotalPrice()) - nz(o.getPaidAmount())))
-                .sum();
+        BigDecimal revenue = orders.stream().map(o -> Money.nz(o.getTotalPrice()))
+                .reduce(Money.ZERO, BigDecimal::add);
+        BigDecimal debt = orders.stream().map(Order::getBalance)
+                .reduce(Money.ZERO, BigDecimal::add);
         LocalDateTime last = orders.stream()
                 .map(Order::getCreatedAt)
                 .filter(java.util.Objects::nonNull)
@@ -236,7 +238,25 @@ public class ClientService {
     public void deleteDevice(Long clientId, Long deviceId) {
         deviceRepository.findById(deviceId)
                 .filter(d -> d.getClient().getId().equals(clientId))
-                .ifPresent(deviceRepository::delete);
+                .ifPresent(d -> {
+                    // Заказы и фото остаются, просто теряют ссылку на устройство
+                    // (иначе удаление упирается во внешний ключ).
+                    orderRepository.clearDevice(deviceId);
+                    for (ClientPhoto p : photoRepository.findByClient_IdOrderByCreatedAtDesc(clientId)) {
+                        if (p.getDevice() != null && deviceId.equals(p.getDevice().getId())) {
+                            p.setDevice(null);
+                            photoRepository.save(p);
+                        }
+                    }
+                    deviceRepository.delete(d);
+                });
+    }
+
+    /** Устройство клиента по id (с проверкой владельца) — для привязки к заказу. */
+    public Optional<ClientDevice> findDevice(Long clientId, Long deviceId) {
+        if (clientId == null || deviceId == null) return Optional.empty();
+        return deviceRepository.findById(deviceId)
+                .filter(d -> d.getClient().getId().equals(clientId));
     }
 
     // ── Фото ───────────────────────────────────────────────────
@@ -302,8 +322,6 @@ public class ClientService {
         return clientRepository.findById(clientId)
                 .orElseThrow(() -> new RuntimeException("Клиент не найден"));
     }
-
-    private static double nz(Double v) { return v == null ? 0.0 : v; }
 
     private static String safeName(String name) {
         if (name == null || name.isBlank()) return "photo.jpg";

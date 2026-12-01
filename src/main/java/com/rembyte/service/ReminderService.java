@@ -8,6 +8,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.PageRequest;
+
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -105,6 +108,19 @@ public class ReminderService {
     public int staleOrderDays() {
         return staleOrderDays;
     }
+
+    // ── авто: «срок готовности прошёл» ───────────────────────
+
+    /** Заказы в работе с прошедшим сроком готовности, самые давние сверху. */
+    @Transactional(readOnly = true)
+    public List<OverdueOrder> overdueOrders() {
+        return orders.findOverdue(LocalDate.now(), PageRequest.of(0, 50)).stream()
+                .map(o -> new OverdueOrder(o.id(), o.orderNumber(), o.clientName(), o.dueDate(), o.assigneeName()))
+                .toList();
+    }
+
+    public record OverdueOrder(Long orderId, String orderNumber, String clientName,
+                               LocalDate dueDate, String assigneeName) {}
 
     private static LocalDateTime latest(LocalDateTime... values) {
         LocalDateTime max = null;

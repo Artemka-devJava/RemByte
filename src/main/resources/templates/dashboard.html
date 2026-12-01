@@ -28,7 +28,7 @@
         <div class="stat-card"><div class="stat-icon">⚙️</div><div class="stat-label">Активные заказы</div><div class="number" id="activeOrders">—</div></div>
         <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-label">Выручка за период</div><div class="number" id="periodRevenue">—</div></div>
         <div class="stat-card"><div class="stat-icon">✅</div><div class="stat-label">Оплачено за период</div><div class="number" id="totalPaid">—</div></div>
-        <div class="stat-card"><div class="stat-icon">💵</div><div class="stat-label">Прибыль за период (без расходников)</div><div class="number" id="periodProfit">—</div></div>
+        <div class="stat-card"><div class="stat-icon">💵</div><div class="stat-label">Прибыль за период (за вычетом расходников и деталей)</div><div class="number" id="periodProfit">—</div></div>
         <div class="stat-card"><div class="stat-icon">🧾</div><div class="stat-label">Средний чек за период</div><div class="number" id="periodAvgCheck">—</div></div>
         <div class="stat-card"><div class="stat-icon">🏁</div><div class="stat-label">Завершено за период</div><div class="number" id="periodCompleted">—</div></div>
         <a href="/chat" class="stat-card stat-card-link"><div class="stat-icon">💬</div><div class="stat-label">Непрочитано в чате</div><div class="number" id="chatUnread">—</div></a>
@@ -49,6 +49,40 @@
           <input type="date" id="statsToDate">
           <button type="button" class="btn btn-sm btn-primary" onclick="refreshPeriodStats()">Показать</button>
         </span>
+        <div class="toolbar-right">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="exportStatistics()" title="Статистика за выбранный период: заказы, мастера, комплектующие">⬇ Статистика в Excel</button>
+        </div>
+      </div>
+
+      <div id="overdueBlock" class="card" style="margin-bottom:18px;display:none;border-left:3px solid var(--c-danger);">
+        <div class="card-header">
+          <h2>⏰ Просрочен срок готовности <span id="overdueCount" class="count"></span></h2>
+          <a href="/orders?overdue=1" class="btn btn-sm btn-secondary">Все →</a>
+        </div>
+        <div class="card-body">
+          <ul id="overdueOrders" style="list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13.5px;"></ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header"><h2>👷 Мастера за период</h2></div>
+        <div class="card-body" style="overflow-x:auto;">
+          <table class="assignee-stats">
+            <thead><tr><th>Мастер</th><th>Заказов</th><th>Завершено</th><th>Выручка</th><th>Оплачено</th></tr></thead>
+            <tbody id="assigneeStats"><tr><td colspan="5" style="color:var(--c-muted);text-align:left;">Загрузка…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header"><h2>💳 Поступления по способам оплаты</h2></div>
+        <div class="card-body" style="overflow-x:auto;">
+          <table class="assignee-stats">
+            <thead><tr><th>Способ</th><th>Платежей</th><th>Сумма</th><th>Доля</th></tr></thead>
+            <tbody id="paymentMethodStats"><tr><td colspan="4" style="color:var(--c-muted);text-align:left;">Загрузка…</td></tr></tbody>
+          </table>
+          <p class="hint" style="padding-top:6px;">По дате платежа: сколько денег реально пришло за период.</p>
+        </div>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
@@ -95,6 +129,10 @@
               <div class="order-stat-card order-stat-total">
                 <span class="order-stat-label">Прибыль</span>
                 <span class="order-stat-value" id="partsProfit">—</span>
+              </div>
+              <div class="order-stat-card">
+                <span class="order-stat-label">Поставлено в ремонты</span>
+                <span class="order-stat-value" id="partsUsed">—</span>
               </div>
             </div>
           </div>

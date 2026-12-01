@@ -8,6 +8,8 @@ const IS_ADMIN = !!document.getElementById('adminMarker');
 
 let client = null;
 let cardDirty = false;
+let clientOrders = [];   // заказы клиента — для истории ремонтов по устройствам
+let clientDevices = [];
 
 const TYPE_LABEL = { INDIVIDUAL: 'Физлицо', COMPANY: 'Организация' };
 const NOTE_ICON  = { NOTE: '📝', CALL: '📞', MESSAGE: '💬' };
@@ -186,6 +188,9 @@ async function loadSummaryAndOrders() {
         debtEl.classList.toggle('has-debt', (summary.debt || 0) > 0);
     }
 
+    clientOrders = Array.isArray(orders) ? orders : [];
+    renderDevices(); // у устройств появится история ремонтов
+
     const tbody = document.getElementById('ordersTable');
     document.getElementById('ordersCount').textContent = orders.length ? `(${orders.length})` : '';
     if (!orders.length) {
@@ -195,10 +200,11 @@ async function loadSummaryAndOrders() {
     tbody.innerHTML = orders
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
         .map(o => {
-            const bal = (o.totalPrice || 0) - (o.paidAmount || 0);
-            return `<tr style="cursor:pointer;" onclick="location.href='/orders?open=${o.id}'">
-                <td><strong>${escHtml(o.orderNumber)}</strong></td>
-                <td>${escHtml((o.deviceDescription || '—').substring(0, 40))}</td>
+            const bal = (Number(o.totalPrice) || 0) - (Number(o.paidAmount) || 0);
+            const device = o.deviceLabel ? `📱 ${o.deviceLabel} — ` : '';
+            return `<tr style="cursor:pointer;" onclick="location.href='/orders?open=${Number(o.id)}'">
+                <td><strong>${escHtml(o.orderNumber)}</strong>${o.warrantyParentId ? ' <span class="hint">гарантия</span>' : ''}</td>
+                <td title="${escHtml(device + (o.deviceDescription || ''))}">${escHtml((device + (o.deviceDescription || '—')).substring(0, 50))}</td>
                 <td><span class="status-badge status-${(o.status || 'new').toLowerCase()}">${STATUS_LABEL[o.status] || o.status}</span></td>
                 <td>${formatCurrency(o.totalPrice)}</td>
                 <td style="color:${bal > 0 ? 'var(--c-danger)' : 'var(--c-success)'};font-weight:600;">${formatCurrency(bal)}</td>
@@ -210,15 +216,35 @@ async function loadSummaryAndOrders() {
 // ===== Устройства =====
 
 async function loadDevices() {
-    const list = await ClientAPI.getDevices(CLIENT_ID);
+    clientDevices = await ClientAPI.getDevices(CLIENT_ID);
+    renderDevices();
+}
+
+/** Устройства клиента + история ремонтов каждого (заказы с этим устройством). */
+function renderDevices() {
+    const list = clientDevices || [];
     document.getElementById('devCount').textContent = list.length ? `(${list.length})` : '';
     const box = document.getElementById('deviceList');
-    box.innerHTML = list.length ? list.map(d => `
+    box.innerHTML = list.length ? list.map(d => {
+        const repairs = clientOrders
+            .filter(o => o.deviceId === d.id)
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const repairsHtml = repairs.length
+            ? `<ul class="device-repairs">${repairs.map(o => `
+                <li>🔧 <a href="/orders?open=${Number(o.id)}">№ ${escHtml(o.orderNumber)}</a>
+                  · ${formatDate(o.createdAt).slice(0, 10)}
+                  · ${STATUS_LABEL[o.status] || escHtml(o.status)}
+                  ${o.warrantyUntil ? `· гарантия ${o.warrantyActive ? 'до' : 'истекла'} ${escHtml(new Date(o.warrantyUntil + 'T00:00:00').toLocaleDateString('ru-RU'))}` : ''}
+                </li>`).join('')}</ul>`
+            : '<div class="hint">Ремонтов пока не было</div>';
+        return `
         <div class="stack-row">
             <div>${d.kind ? `<strong>${escHtml(d.kind)}</strong> · ` : ''}${escHtml(d.model)}${d.serialNumber ? ` <span class="hint">S/N ${escHtml(d.serialNumber)}</span>` : ''}
-              ${d.notes ? `<div class="hint">${escHtml(d.notes)}</div>` : ''}</div>
-            <button class="icon-btn" title="Удалить" onclick="deleteDevice(${d.id})">🗑</button>
-        </div>`).join('') : '<div class="empty">Устройства не заведены</div>';
+              ${d.notes ? `<div class="hint">${escHtml(d.notes)}</div>` : ''}
+              ${repairsHtml}</div>
+            <button class="icon-btn" title="Удалить устройство (заказы останутся)" onclick="deleteDevice(${Number(d.id)})">🗑</button>
+        </div>`;
+    }).join('') : '<div class="empty">Устройства не заведены</div>';
 }
 
 async function addDevice() {
@@ -233,7 +259,7 @@ async function addDevice() {
 }
 
 async function deleteDevice(id) {
-    if (!(await confirmAction('Удалить устройство?'))) return;
+    if (!(await confirmAction('Удалить устройство? Заказы и фото останутся, просто без привязки к нему.'))) return;
     await ClientAPI.deleteDevice(CLIENT_ID, id);
     loadDevices();
 }
@@ -288,4 +314,5 @@ async function saveConsent() {
 
 function set(id, v) { const el = document.getElementById(id); if (el) el.value = v == null ? '' : v; }
 function val(id) { const el = document.getElementById(id); return el ? el.value : ''; }
-function escHtml(s) { const d = document.createElement('div'); d.appendChild(document.createTextNode(s == null ? '' : s)); return d.innerHTML; }
+/** Экранирование для innerHTML и атрибутов (кавычки тоже — см. ui-common.js). */
+function escHtml(s) { return escapeHtml(s); }
