@@ -22,8 +22,8 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      CRM_SITE_ADDRESS: ${CRM_SITE_ADDRESS:?Укажите CRM_SITE_ADDRESS в .env}
-      CRM_TLS: ${CRM_TLS:?Укажите CRM_TLS в .env: email для Let's Encrypt или internal}
+      CRM_SITE_ADDRESS: "${CRM_SITE_ADDRESS:?Укажите CRM_SITE_ADDRESS в .env}"
+      CRM_TLS: "${CRM_TLS:?Укажите CRM_TLS в .env: email администратора для Let's Encrypt или internal}"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

@@ -1,7 +1,6 @@
 # Файлы окружения с настоящими паролями — только локально, в git не кладём.
-# Образцы с заглушками: .env.example, .env.docker.example, deploy/.env.example
+# Образцы с заглушками: .env.example, deploy/.env.example
 .env
-.env.docker
 deploy/.env
 
 # Maven

@@ -23,11 +23,7 @@ mkdir -p app
 cp "$JAR" app/app.jar
 echo "OK: app/app.jar  ($(du -h app/app.jar | cut -f1))  <- $(basename "$JAR")"
 
-# SQL-миграции для prod (ddl-auto=validate) — кладём рядом, чтобы папка была самодостаточной.
-if [ -d "$SRC/sql" ]; then
-    mkdir -p sql
-    cp "$SRC"/sql/*.sql sql/ 2>/dev/null || true
-    echo "OK: sql/  ($(ls sql/*.sql 2>/dev/null | wc -l | tr -d ' ') файлов)"
-fi
+# Схему БД при старте обновляет Flyway (src/main/resources/db/migration),
+# поэтому рядом с jar ничего копировать не нужно.
 
 echo "Дальше:  cp .env.example .env  &&  ./up.sh"

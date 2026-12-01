@@ -1,8 +1,7 @@
 #!/usr/bin/env sh
 # FixByte CRM — запуск через Docker
-#   ./up.sh            обычный режим (порт ${HOST_HTTP_PORT:-9087})
-#   ./up.sh macvlan    свой IP в локальной сети (только Linux)
-#   ./up.sh https      HTTPS через Caddy (80/443, см. docker-compose.https.yml)
+#   ./up.sh            HTTPS через Caddy (80/443) — боевой режим
+#   ./up.sh bridge     без HTTPS: http://<хост>:${HOST_HTTP_PORT:-9087}
 set -eu
 cd "$(dirname "$0")"
 
@@ -14,16 +13,15 @@ fi
 
 if [ ! -f .env ]; then
     cp .env.example .env
-    echo "Создан deploy/.env — отредактируйте пароли (и для macvlan сеть), затем запустите снова."
+    echo "Создан deploy/.env — отредактируйте пароли (и параметры HTTPS), затем запустите снова."
     exit 1
 fi
 
-MODE="${1:-bridge}"
+MODE="${1:-https}"
 case "$MODE" in
-    bridge)  FILES="-f docker-compose.yml" ;;
-    macvlan) FILES="-f docker-compose.macvlan.yml" ;;
-    https)   FILES="-f docker-compose.yml -f docker-compose.https.yml" ;;
-    *) echo "usage: $0 [bridge|macvlan|https]" >&2; exit 1 ;;
+    bridge) FILES="-f docker-compose.yml" ;;
+    https)  FILES="-f docker-compose.yml -f docker-compose.https.yml" ;;
+    *) echo "usage: $0 [bridge|https]" >&2; exit 1 ;;
 esac
 
 # Для HTTPS нужны адрес и режим TLS: без них compose упадёт с той же подсказкой,
@@ -47,11 +45,6 @@ docker compose $FILES ps
 
 echo
 case "$MODE" in
-    macvlan)
-        CRM_IP="$(grep -E '^CRM_IP=' .env | cut -d= -f2)"
-        echo "CRM доступна в сети:  http://${CRM_IP:-<CRM_IP>}:9087"
-        echo "Доступ с этого хоста: sudo ./macvlan/host-shim.sh up"
-        ;;
     https)
         ADDR="$(grep -E '^CRM_SITE_ADDRESS=' .env | cut -d= -f2 | tr -d '\r')"
         case "$ADDR" in

@@ -1,19 +1,23 @@
 #!/usr/bin/env sh
 # Остановка. Том с БД сохраняется.
-#   ./down.sh            обычный режим
-#   ./down.sh macvlan
-#   ./down.sh https      остановить вместе с Caddy
-#   ./down.sh bridge -v  удалить и данные БД (осторожно)
+#   ./down.sh            остановить вместе с Caddy (режим по умолчанию)
+#   ./down.sh bridge     обычный режим, без Caddy
+#   ./down.sh -v         удалить и данные БД (осторожно; можно с режимом)
 set -eu
 cd "$(dirname "$0")"
 
-MODE="${1:-bridge}"
-shift 2>/dev/null || true
+MODE="https"
+if [ $# -gt 0 ]; then
+    case "$1" in
+        -*) ;;                         # ./down.sh -v → режим по умолчанию
+        *)  MODE="$1"; shift ;;
+    esac
+fi
+
 case "$MODE" in
-    bridge)  FILES="-f docker-compose.yml" ;;
-    macvlan) FILES="-f docker-compose.macvlan.yml" ;;
-    https)   FILES="-f docker-compose.yml -f docker-compose.https.yml" ;;
-    *) echo "usage: $0 [bridge|macvlan|https] [-v]" >&2; exit 1 ;;
+    bridge) FILES="-f docker-compose.yml" ;;
+    https)  FILES="-f docker-compose.yml -f docker-compose.https.yml" ;;
+    *) echo "usage: $0 [bridge|https] [-v]" >&2; exit 1 ;;
 esac
 
 # FILES — список аргументов через пробел, поэтому раскрытие без кавычек.

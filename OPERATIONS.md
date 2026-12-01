@@ -4,21 +4,22 @@
 
 ## 1) Конфигурация окружения
 
-Рекомендуется хранить секреты и prod-настройки в `.env`.
+Рекомендуется хранить секреты и prod-настройки в `.env` (локально) или
+`deploy/.env` (Docker).
 
 Минимальные переменные:
 
-- `SPRING_DATASOURCE_URL`
-- `SPRING_DATASOURCE_USERNAME`
-- `SPRING_DATASOURCE_PASSWORD`
+- `MARIADB_URL` — строка подключения; в dev/prod по умолчанию
+  `jdbc:mariadb://localhost:9092/rembyte`
+- `MARIADB_USERNAME`
+- `MARIADB_PASSWORD`
 - `FIXBYTE_ADMIN_USERNAME`
 - `FIXBYTE_ADMIN_PASSWORD`
 - `FIXBYTE_OPERATOR_USERNAME`
 - `FIXBYTE_OPERATOR_PASSWORD`
 
-Пример URL для локальной MariaDB:
-
-- `jdbc:mariadb://localhost:9092/rembyte?useUnicode=true&characterEncoding=UTF-8`
+Для Docker-запуска те же значения (кроме `MARIADB_URL` — там хост `db`) лежат
+в `deploy/.env`, см. `deploy/README.md`.
 
 ## 2) Локальный запуск
 
@@ -28,6 +29,16 @@ Set-Location "C:\JavaProject\RemByte"
 .\run.ps1 -H2        # принудительно встроенная H2 (offline/demo, БД в ./data/)
 .\run.ps1 -Build     # собрать jar перед запуском
 ```
+
+Нужна MariaDB для dev-профиля (порт 9092) — поднять одним контейнером:
+
+```powershell
+docker run -d --name fixbyte-db-dev -p 9092:3306 `
+  -e MARIADB_ROOT_PASSWORD=changeme -e MARIADB_DATABASE=rembyte `
+  -v fixbyte-db-dev:/var/lib/mysql mariadb:11.4
+```
+
+Пользователь `root`, пароль — как в `.env` (`MARIADB_PASSWORD`).
 
 Linux/macOS — `./run.sh` (`--h2`, `--build`). Без скрипта: `mvn spring-boot:run`
 (нужна MariaDB) или `mvn spring-boot:run -Ph2 -Dspring-boot.run.profiles=h2`.
@@ -59,32 +70,22 @@ find matching toolchain"). Так же это чинит Mockito — его inli
 ## 3) Docker запуск
 
 Всё для Docker вынесено в отдельную папку **`deploy/`** — самодостаточную:
-compose-файлы, `.env.example`, скрипты, SQL инициализации БД, гайд по macvlan.
+`Dockerfile`, compose-файлы, `.env.example`, скрипты. Основной режим — HTTPS
+через Caddy (порт 9087 наружу не публикуется); есть и обычный http-режим.
 
 ```bash
 cd deploy
-cp .env.example .env      # смените пароли (и сеть для macvlan)
-./up.sh                   # обычный режим; Windows: .\up.ps1
-./logs.sh                 # логи
+cp .env.example .env      # смените пароли, впишите CRM_SITE_ADDRESS и CRM_TLS
+./up.sh                   # HTTPS; Windows: .\up.ps1
+./logs.sh                 # логи приложения
 ./down.sh                 # остановить (данные БД сохраняются)
 ```
 
-Веб: `http://localhost:${HOST_HTTP_PORT:-9087}`.
+Веб: `https://<CRM_SITE_ADDRESS>`. Без HTTPS (проверить локально):
+`./up.sh bridge` → `http://localhost:${HOST_HTTP_PORT:-9087}`.
 
-### 3.1) Режим сети macvlan (свой IP в локальной сети)
-
-Контейнер CRM получает **собственный IP в вашей LAN**, телефоны/браузеры
-заходят по нему напрямую (`http://<CRM_IP>:9087`) без проброса портов:
-
-```bash
-cd deploy
-cp .env.example .env      # MACVLAN_PARENT, LAN_SUBNET, LAN_GATEWAY, LAN_IP_RANGE, CRM_IP, HOST_SHIM_IP
-./up.sh macvlan
-sudo ./macvlan/host-shim.sh up     # доступ с самого хоста
-```
-
-Только Linux-хост по кабелю (Docker Desktop Windows/macOS не подойдёт).
-Полная инструкция и разбор проблем — **`deploy/macvlan/README.md`**.
+Подробности, обновление версии и работа с БД — **`deploy/README.md`**,
+настройка HTTPS — §14 ниже.
 
 ## 4) Бэкап и восстановление
 
@@ -100,9 +101,8 @@ sudo ./macvlan/host-shim.sh up     # доступ с самого хоста
 хранилище. Ориентир — момент последнего успешного бэкапа: если сервер в 03:30
 был выключен, бэкап сделается при следующей ночной проверке.
 
-Настройка хранится в БД (таблица `backup_schedule`, одна строка). На **prod**
-(`ddl-auto=validate`) перед деплоем выполнить `sql/2026-09-09-backup-schedule.sql`
-и (для этой сборки) `sql/2026-09-11-backup-dir.sql`.
+Настройка хранится в БД (таблица `backup_schedule`, одна строка) и создаётся
+миграциями Flyway при старте — руками ничего выполнять не нужно.
 
 ### Хранилище полных бэкапов (в т.ч. Samba)
 
@@ -125,8 +125,8 @@ sudo ./macvlan/host-shim.sh up     # доступ с самого хоста
 откат на переменную окружения.
 
 Если не хотите отдавать контейнеру весь `/mnt` хоста, а только одну папку —
-замените volume `- /mnt:/mnt` на `- ${BACKUP_HOST_DIR:-./backups}:/mnt`
-(см. `deploy/backups/README.md`, «Вариант 1»).
+замените в `deploy/docker-compose.yml` volume `- /mnt:/mnt` на
+`- ${BACKUP_HOST_DIR:-./backups}:/mnt` и задайте `BACKUP_HOST_DIR` в `.env`.
 
 `/mnt` может быть **смонтированной шарой Samba/CIFS** — тогда полные бэкапы
 «сохраняются через samba» без доп. кода:
@@ -173,15 +173,17 @@ volumes:
 Для Docker:
 
 ```powershell
-docker compose up -d --build
-docker compose logs --tail=200 app
+cd deploy
+.\build-jar.ps1          # собрать новую версию в app\app.jar
+.\up.ps1                 # пересобрать образ и перезапустить (HTTPS)
+./logs.sh https app      # или просто ./logs.sh
 ```
 
 ### Миграции схемы БД (Flyway, с версии 2.1)
 
 Изменения схемы лежат в `src/main/resources/db/migration` и применяются при
-старте приложения автоматически, **до** проверки схемы Hibernate — ручные
-скрипты из `deploy/sql` больше запускать не нужно (оставлены для истории).
+старте приложения автоматически, **до** проверки схемы Hibernate — ручных SQL
+для этого не нужно, всё делает приложение при старте.
 
 - `V1__baseline.sql` — схема версии 2.0.0. Выполняется только на **пустой** базе.
 - Существующую базу без истории Flyway (создана Hibernate или ручными SQL)
@@ -404,9 +406,10 @@ Excel (UTF-8 с BOM, разделитель «;», десятичная запя
 
 ## 14) HTTPS через Caddy
 
-HTTPS не включён по умолчанию: обычный `deploy/docker-compose.yml` публикует
-приложение прямо на `http://<хост>:9087`. Включается отдельным файлом поверх
-основного — так локальная разработка не требует сертификатов.
+HTTPS — режим по умолчанию у скриптов (`./up.sh`, `./up.ps1`): приложение
+живёт за Caddy и порт 9087 наружу не публикует. Обычный http — `./up.sh bridge`.
+Технически это отдельный compose-файл поверх основного, поэтому локальная
+разработка сертификатов не требует.
 
 Нужен **Docker Compose 2.24+** (в `deploy/docker-compose.https.yml` используется
 тег `!reset`, чтобы снять публикацию порта у приложения).
@@ -420,11 +423,11 @@ HTTPS не включён по умолчанию: обычный `deploy/docker
    | Домен, 80/443 открыты из интернета | `crm.example.ru` | email администратора (`admin@example.ru`) — Let's Encrypt выпустит и будет продлевать сертификат сам |
    | Только локальная сеть | `https://192.168.1.242` | `internal` — Caddy выпускает собственный сертификат |
 
-2. Запустите (или `.\up.ps1 https` на Windows):
+2. Запустите (Windows: `.\up.ps1`):
 
    ```bash
    cd deploy
-   ./up.sh https
+   ./up.sh
    ```
 
    Эквивалент вручную:
@@ -463,18 +466,20 @@ HTTPS не включён по умолчанию: обычный `deploy/docker
 
 ### Остановка и логи
 
-Caddy живёт в отдельном compose-файле, поэтому без него `./down.sh` его не
-остановит:
+Скрипты по умолчанию работают с обоими compose-файлами (https-режим), поэтому
+Caddy останавливается вместе с приложением:
 
 ```bash
-./down.sh https          # docker compose с обоими -f, включая Caddy
-./logs.sh https caddy    # логи прокси
-./logs.sh https app      # логи приложения
+./down.sh              # остановить приложение и Caddy
+./down.sh -v           # то же + удалить данные БД и сертификаты (осторожно)
+./logs.sh caddy        # логи прокси
+./logs.sh app          # логи приложения
+./logs.sh bridge       # режим без HTTPS
 ```
 
 Данные Caddy (сертификаты, ключи) лежат в томах `caddy-data` и `caddy-config` —
-`down.sh https -v` удалит и их: после этого внутренний сертификат будет
-выпущен заново и его придётся снова установить на клиентах.
+`./down.sh -v` удалит и их: после этого внутренний сертификат будет выпущен
+заново и его придётся снова установить на клиентах.
 
 ### Частые проблемы
 

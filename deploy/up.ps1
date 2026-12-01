@@ -1,11 +1,7 @@
 # FixByte CRM - Docker launch (Windows)
-#   .\up.ps1           normal mode (bridge, port from .env, default 9087)
-#   .\up.ps1 https     HTTPS via Caddy (80/443, see docker-compose.https.yml)
-#
-# macvlan mode is NOT supported on Docker Desktop for Windows
-# (Docker runs in a NAT VM). For "own IP on the LAN" use a Linux host,
-# see deploy/macvlan/README.md.
-param([string]$Mode = 'bridge')
+#   .\up.ps1           HTTPS via Caddy (80/443) - production mode
+#   .\up.ps1 bridge    plain mode: http://localhost:<HOST_HTTP_PORT, 9087>
+param([string]$Mode = 'https')
 
 $ErrorActionPreference = 'Stop'
 Set-Location -Path $PSScriptRoot
@@ -18,18 +14,13 @@ if (-not (Test-Path app\app.jar) -or (Get-Item app\app.jar).Length -eq 0) {
 
 if (-not (Test-Path .env)) {
     Copy-Item .env.example .env
-    Write-Host "Created deploy\.env - edit passwords, then run again." -ForegroundColor Yellow
+    Write-Host "Created deploy\.env - edit passwords (and HTTPS settings), then run again." -ForegroundColor Yellow
     exit 1
 }
 
 switch ($Mode) {
     'bridge' { $files = @('-f', 'docker-compose.yml') }
     'https'  { $files = @('-f', 'docker-compose.yml', '-f', 'docker-compose.https.yml') }
-    'macvlan' {
-        Write-Host "macvlan is not supported on Docker Desktop for Windows - use a Linux host." -ForegroundColor Yellow
-        Write-Host "See deploy/macvlan/README.md."
-        exit 1
-    }
     default {
         Write-Host "usage: .\up.ps1 [bridge|https]" -ForegroundColor Yellow
         exit 1

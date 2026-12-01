@@ -35,24 +35,25 @@ mvn spring-boot:run
 
 ## Быстрый старт (Docker)
 
+Для Docker предназначена папка `deploy/` — она самодостаточна: собрали один
+раз jar, дальше на сервере нужен только Docker.
+
 ```powershell
-Set-Location "C:\JavaProject\RemByte"
-docker compose up -d --build
+Set-Location deploy
+.\build-jar.ps1                     # один раз: собрать app\app.jar
+Copy-Item .env.example .env         # сменить пароли, вписать CRM_SITE_ADDRESS / CRM_TLS
+.\up.ps1 https                      # Linux/macOS: ./up.sh https
 ```
 
-Сервисы по умолчанию:
-
-- App: `http://localhost:9087`
-- MariaDB: `localhost:9092`
-
-Подробно про контейнеры, volume и обновление: `OPERATIONS.md`.
+Обычный режим без HTTPS (порт на хосте): `.\up.ps1` → `http://<сервер>:9087`.
+Подробности, обновление версии и работа с БД — `deploy/README.md`.
 
 ---
 
 ## HTTPS (Caddy)
 
-HTTPS включается поверх обычного `deploy/docker-compose.yml` отдельным файлом,
-чтобы не усложнять локальный запуск. Нужен Docker Compose **2.24+** (в
+HTTPS — основной боевой режим: приложение за обратным прокси, порт 9087
+наружу не публикуется. Нужен Docker Compose **2.24+** (в
 `docker-compose.https.yml` используется тег `!reset`).
 
 ```powershell
@@ -99,12 +100,12 @@ docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 
 Логины и пароли настраиваются через переменные окружения (`.env`) и/или Spring properties.
 
-Файлы с настоящими паролями (`.env`, `.env.docker`, `deploy/.env`) в git **не
+Файлы с настоящими паролями (`.env`, `deploy/.env`) в git **не
 хранятся** — скопируйте образец и впишите свои значения:
 
 ```powershell
-Copy-Item .env.example .env
-Copy-Item .env.docker.example .env.docker
+Copy-Item .env.example .env                 # локальный запуск (mvn spring-boot:run)
+Copy-Item deploy\.env.example deploy\.env   # запуск через Docker
 ```
 
 Минимум проверьте:
