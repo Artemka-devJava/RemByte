@@ -36,6 +36,7 @@ class RepairServiceServiceTest {
 
     @Test
     void deleteService_detachesReferencingOrderLinesFirst() {
+        when(serviceRepository.existsById(3L)).thenReturn(true);
         OrderLine l1 = new OrderLine();
         l1.setName("снимок 1");
         RepairService svc = new RepairService("Пайка", Money.of(1000), "BGA");
@@ -52,12 +53,23 @@ class RepairServiceServiceTest {
 
     @Test
     void deleteService_withNoReferencesSkipsSaveAll() {
+        when(serviceRepository.existsById(3L)).thenReturn(true);
         when(orderLineRepository.findByService_Id(3L)).thenReturn(List.of());
 
         service.deleteService(3L);
 
         verify(orderLineRepository, never()).saveAll(any());
         verify(serviceRepository).deleteById(3L);
+    }
+
+    @Test
+    void deleteService_missingServiceThrowsWithoutDetaching() {
+        when(serviceRepository.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.deleteService(404L)).isInstanceOf(RuntimeException.class);
+
+        verify(orderLineRepository, never()).findByService_Id(any());
+        verify(serviceRepository, never()).deleteById(any());
     }
 
     @Test

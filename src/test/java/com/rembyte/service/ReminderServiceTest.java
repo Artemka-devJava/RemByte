@@ -107,6 +107,22 @@ class ReminderServiceTest {
         verify(reminders).findByDoneFalseOrderByDueAtAscIdAsc();
     }
 
+    @Test
+    void delete_existingReminderDelegatesToRepo() {
+        when(reminders.existsById(1L)).thenReturn(true);
+        service.delete(1L);
+        verify(reminders).deleteById(1L);
+    }
+
+    @Test
+    void delete_missingReminderThrowsWithoutCallingDeleteById() {
+        when(reminders.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.delete(404L)).isInstanceOf(IllegalArgumentException.class);
+
+        org.mockito.Mockito.verify(reminders, org.mockito.Mockito.never()).deleteById(any());
+    }
+
     private static Order order(long id, String status, Client c, LocalDateTime when) {
         Order o = new Order("ФБ-" + id, c);
         o.setId(id);

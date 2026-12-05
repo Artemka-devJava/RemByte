@@ -136,6 +136,9 @@ public class AppUserService implements UserDetailsService {
     }
 
     public void deleteUser(Long id) {
+        if (!userRepository.existsById(id)) {
+            throw new RuntimeException("Пользователь не найден: " + id);
+        }
         // Заказы остаются, просто теряют мастера (иначе удаление упрётся во внешний ключ).
         orderRepository.clearAssignee(id);
         userRepository.deleteById(id);

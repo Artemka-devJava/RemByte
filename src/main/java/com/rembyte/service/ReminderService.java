@@ -76,6 +76,9 @@ public class ReminderService {
     }
 
     public void delete(Long id) {
+        if (!reminders.existsById(id)) {
+            throw new IllegalArgumentException("Напоминание не найдено");
+        }
         reminders.deleteById(id);
     }
 

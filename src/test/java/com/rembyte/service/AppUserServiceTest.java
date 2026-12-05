@@ -192,4 +192,20 @@ class AppUserServiceTest {
                 .readValue("{\"username\":\"x\",\"password\":\"fromForm\"}", AppUser.class);
         assertThat(parsed.getPassword()).isEqualTo("fromForm");
     }
+
+    @Test
+    void deleteUser_existingUserDelegatesToRepository() {
+        when(userRepository.existsById(1L)).thenReturn(true);
+        service.deleteUser(1L);
+        verify(userRepository).deleteById(1L);
+    }
+
+    @Test
+    void deleteUser_missingUserThrowsWithoutCallingDeleteById() {
+        when(userRepository.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.deleteUser(404L)).isInstanceOf(RuntimeException.class);
+
+        verify(userRepository, never()).deleteById(any());
+    }
 }

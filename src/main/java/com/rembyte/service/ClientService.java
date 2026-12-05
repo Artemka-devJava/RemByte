@@ -153,6 +153,9 @@ public class ClientService {
     }
 
     public void deleteClient(Long id) {
+        if (!clientRepository.existsById(id)) {
+            throw new RuntimeException("Клиент не найден");
+        }
         for (Order order : orderRepository.findByClientId(id)) {
             orderService.deleteOrder(order.getId());
         }

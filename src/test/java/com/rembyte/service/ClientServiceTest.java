@@ -184,6 +184,7 @@ class ClientServiceTest {
 
     @Test
     void deleteClient_cascadesOrdersAndReminders() {
+        when(clientRepository.existsById(1L)).thenReturn(true);
         Order o1 = new Order();
         o1.setId(11L);
         Order o2 = new Order();
@@ -196,6 +197,16 @@ class ClientServiceTest {
         org.mockito.Mockito.verify(orderService).deleteOrder(12L);
         org.mockito.Mockito.verify(reminderRepository).deleteByClientId(1L);
         org.mockito.Mockito.verify(clientRepository).deleteById(1L);
+    }
+
+    @Test
+    void deleteClient_missingClientThrowsWithoutCascading() {
+        when(clientRepository.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.deleteClient(404L)).isInstanceOf(RuntimeException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(orderService);
+        org.mockito.Mockito.verify(clientRepository, org.mockito.Mockito.never()).deleteById(any());
     }
 
     // ── постраничный список ──────────────────────────────────

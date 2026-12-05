@@ -63,6 +63,9 @@ public class RepairServiceService {
     }
 
     public void deleteService(Long id) {
+        if (!serviceRepository.existsById(id)) {
+            throw new RuntimeException("Услуга не найдена");
+        }
         // Отвязать услугу от строк заказов, сохранив в них снимок названия и цены,
         // чтобы история заказов не пострадала и не нарушился внешний ключ.
         List<OrderLine> referencing = orderLineRepository.findByService_Id(id);
