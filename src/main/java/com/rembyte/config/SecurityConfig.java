@@ -78,8 +78,9 @@ public class SecurityConfig {
                 // Публичные ресурсы
                 .requestMatchers("/login", "/css/**", "/js/**", "/images/**", "/favicon.ico", "/error").permitAll()
                 .requestMatchers("/public/chat/**").permitAll()
-                // Страница «Статус ремонта» для клиентов: номер заказа + 4 цифры телефона
-                .requestMatchers("/status", "/public/order-status").permitAll()
+                // Страница «Статус ремонта» для клиентов: номер заказа + 4 цифры телефона.
+                // Фото отдаются по подписанным ссылкам (срок действия внутри ссылки).
+                .requestMatchers("/status", "/public/order-status", "/public/order-photo/**").permitAll()
                 // Живые уведомления чата (замена поллингу): виджет — анонимно
                 // (как и остальной публичный чат-API), панель оператора — только
                 // авторизованным ADMIN/OPERATOR (совпадает с /api/chat/**).

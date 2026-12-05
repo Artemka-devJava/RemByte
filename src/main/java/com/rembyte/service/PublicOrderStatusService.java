@@ -14,7 +14,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,13 +28,18 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * <p>
  * Безопасность: на неверный номер и неверный телефон — один и тот же ответ
  * (нельзя перебором узнать, какие заказы существуют); неудачные попытки с
- * одного IP ограничены; наружу — только статус, срок, суммы и гарантия
- * (без имени клиента, заметок, себестоимости и мастера).
+ * одного IP ограничены; наружу — только статус, срок, суммы, гарантия и фото
+ * заказа (фото — по подписанным ссылкам с ограниченным сроком, см.
+ * {@link PublicPhotoLinkService}; без имени клиента, заметок, себестоимости и
+ * мастера).
  */
 @Service
 public class PublicOrderStatusService {
 
     public static final String NOT_FOUND = "Заказ не найден или телефон не совпадает";
+
+    /** Сколько фото максимум отдаём клиенту — страница не должна тянуть полсотни картинок. */
+    private static final int MAX_PHOTOS = 40;
 
     private static final Map<String, String> HINTS = Map.of(
             "NEW", "Заказ принят, скоро возьмём в работу.",
@@ -44,16 +51,22 @@ public class PublicOrderStatusService {
 
     private final OrderRepository orderRepository;
     private final CompanySettingsService companySettings;
+    private final FileStorageService fileStorage;
+    private final PublicPhotoLinkService photoLinks;
     private final int maxFailures;
     private final Duration window;
     private final Map<String, Deque<Instant>> failures = new ConcurrentHashMap<>();
 
     public PublicOrderStatusService(OrderRepository orderRepository,
                                     CompanySettingsService companySettings,
+                                    FileStorageService fileStorage,
+                                    PublicPhotoLinkService photoLinks,
                                     @Value("${fixbyte.public-status.max-failures:10}") int maxFailures,
                                     @Value("${fixbyte.public-status.window-minutes:15}") int windowMinutes) {
         this.orderRepository = orderRepository;
         this.companySettings = companySettings;
+        this.fileStorage = fileStorage;
+        this.photoLinks = photoLinks;
         this.maxFailures = maxFailures;
         this.window = Duration.ofMinutes(windowMinutes);
     }
@@ -74,6 +87,7 @@ public class PublicOrderStatusService {
             BigDecimal balance,
             LocalDate warrantyUntil,
             boolean warrantyActive,
+            List<String> photos,
             Company company
     ) {}
 
@@ -134,7 +148,33 @@ public class PublicOrderStatusService {
                 o.getBalance(),
                 o.getWarrantyUntil(),
                 o.isWarrantyActive(),
+                photoLinks(o),
                 new Company(c.getName(), c.getPhone(), c.getAddress()));
+    }
+
+    /**
+     * Подписанные ссылки на фото заказа. Берём только те, что лежат в каталоге
+     * именно этого заказа и реально сохранены (в БД или старым способом на диске) —
+     * чтобы в галерее у клиента не было «битых» картинок.
+     */
+    private List<String> photoLinks(Order order) {
+        List<String> urls = order.getPhotoUrls();
+        if (urls == null || urls.isEmpty()) return List.of();
+
+        String prefix = "/uploads/orders/" + order.getId() + "/";
+        List<String> links = new ArrayList<>();
+        for (String url : urls) {
+            if (links.size() >= MAX_PHOTOS) break;
+            if (url == null || !url.startsWith(prefix)) continue;
+            String storedName = url.substring(prefix.length());
+            if (storedName.isBlank() || storedName.contains("/") || storedName.contains("\\")
+                    || storedName.contains("..")) {
+                continue;
+            }
+            if (!fileStorage.orderAttachmentExists(order.getId(), storedName)) continue;
+            links.add(photoLinks.link(order.getId(), storedName));
+        }
+        return List.copyOf(links);
     }
 
     private static String shorten(String s) {

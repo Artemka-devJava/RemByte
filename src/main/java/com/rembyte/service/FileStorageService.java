@@ -178,6 +178,17 @@ public class FileStorageService {
         }
     }
 
+    /**
+     * Есть ли у заказа такое вложение (в БД или старым способом на диске).
+     * Нужно публичной странице статуса, чтобы не показывать «битые» картинки.
+     */
+    public boolean orderAttachmentExists(Long orderId, String storedName) {
+        if (orderAttachmentRepository.findByOrderIdAndStoredName(orderId, storedName).isPresent()) {
+            return true;
+        }
+        return Files.exists(getLegacyPath(orderId, storedName));
+    }
+
     @Transactional
     public void deleteOrderAttachment(Long orderId, String attachmentUrl) {
         if (attachmentUrl == null || attachmentUrl.isBlank()) {

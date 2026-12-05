@@ -75,6 +75,14 @@
     .due.late { color: var(--warn); }
     .contacts { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
     .contacts a { color: var(--primary); }
+    .photos-title { margin: 18px 0 8px; font-size: 14px; color: var(--muted); }
+    .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .photos a {
+      display: block; aspect-ratio: 1; overflow: hidden; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--bg);
+    }
+    .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photos a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .again { margin-top: 16px; background: transparent; color: var(--primary); border: 1.5px solid var(--border); }
     .again:hover { background: var(--bg); }
     footer { margin-top: 20px; font-size: 12px; color: var(--muted); text-align: center; }
@@ -166,6 +174,16 @@
       rows += '<dt>Гарантия</dt><dd>' + (s.warrantyActive ? 'до ' + date(s.warrantyUntil) : 'истекла ' + date(s.warrantyUntil)) + '</dd>';
     }
     var c = s.company || {};
+    var photos = Array.isArray(s.photos) ? s.photos : [];
+    var photosHtml = '';
+    if (photos.length) {
+      photosHtml = '<div class="photos-title">Фото по заказу</div><div class="photos">'
+        + photos.map(function (p) {
+            return '<a href="' + esc(p) + '" target="_blank" rel="noopener">'
+              + '<img src="' + esc(p) + '" loading="lazy" alt="Фото ремонта"></a>';
+          }).join('')
+        + '</div>';
+    }
     var contacts = '';
     if (c.phone || c.address) {
       contacts = '<div class="contacts">'
@@ -179,6 +197,7 @@
       + '<p class="status-hint">' + esc(s.statusHint) + '</p>'
       + dueHtml
       + '<dl>' + rows + '</dl>'
+      + photosHtml
       + contacts
       + '<button type="button" class="again" id="againBtn">Проверить другой заказ</button>';
     form.hidden = true;
