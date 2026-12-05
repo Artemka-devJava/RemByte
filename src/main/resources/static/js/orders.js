@@ -675,6 +675,8 @@ async function viewOrder(id) {
 
     const statusSelect = document.getElementById('vOrderStatus');
     statusSelect.value = order.status || 'NEW';
+    const commentInput = document.getElementById('vOrderComment');
+    if (commentInput) commentInput.value = order.publicComment || '';
     document.getElementById('vPaymentAmount').value = '';
     const paymentMethodSelect = document.getElementById('vPaymentMethod');
     if (paymentMethodSelect) paymentMethodSelect.value = 'CASH';
@@ -1044,8 +1046,11 @@ async function saveOrderStatus() {
     if (!currentViewOrderId) return;
 
     const newStatus = document.getElementById('vOrderStatus').value;
+    // Комментарий для клиента: виден на странице «Статус ремонта».
+    const commentEl = document.getElementById('vOrderComment');
+    const comment = commentEl ? commentEl.value : null;
     try {
-        const result = await OrderAPI.updateStatus(currentViewOrderId, newStatus);
+        const result = await OrderAPI.updateStatus(currentViewOrderId, newStatus, comment);
         if (result && result.id) {
             showNotification(`Статус изменён: ${STATUS_LABELS[newStatus] || newStatus}`, 'success');
             // Сервер вернул заказ без строк в нужном виде не всегда — перечитываем целиком.

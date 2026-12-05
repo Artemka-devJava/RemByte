@@ -132,8 +132,10 @@ public class OrderController {
     }
 
     @PutMapping("/{id}/status")
-    public ResponseEntity<?> updateOrderStatus(@PathVariable Long id, @RequestParam String status) {
-        return handle(() -> ResponseEntity.ok(orderService.updateOrderStatus(id, status)));
+    public ResponseEntity<?> updateOrderStatus(@PathVariable Long id,
+                                               @RequestParam String status,
+                                               @RequestParam(required = false) String comment) {
+        return handle(() -> ResponseEntity.ok(orderService.updateOrderStatus(id, status, comment)));
     }
 
     /** Добавить позицию: услугу, разовую работу или деталь со склада ({@code partItemId}). */

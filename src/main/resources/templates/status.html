@@ -68,6 +68,11 @@
     .badge.s-WAITING_FOR_PARTS { background: var(--warn-bg); color: var(--warn); }
     .badge.s-CANCELLED { background: var(--bad-bg); color: var(--bad); }
     .status-hint { margin: 10px 0 16px; font-size: 15px; }
+    .comment {
+      margin: 0 0 16px; padding: 12px 14px; border-radius: 9px;
+      background: var(--info-bg); color: var(--info); font-size: 14px;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
     dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; }
     dt { color: var(--muted); }
     dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -195,6 +200,7 @@
     result.innerHTML =
       '<span class="badge s-' + esc(s.status) + '">' + esc(s.statusLabel) + '</span>'
       + '<p class="status-hint">' + esc(s.statusHint) + '</p>'
+      + (s.publicComment ? '<div class="comment">' + esc(s.publicComment) + '</div>' : '')
       + dueHtml
       + '<dl>' + rows + '</dl>'
       + photosHtml

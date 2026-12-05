@@ -40,6 +40,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -378,6 +379,45 @@ class OrderServiceTest {
         service.updateOrderStatus(1L, "READY");
 
         verify(history, never()).record(any(), any(), any());
+    }
+
+    @Test
+    void updateOrderStatus_savesTrimmedPublicCommentAndRecordsIt() {
+        Order order = new Order();
+        order.setStatus("IN_PROGRESS");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        service.updateOrderStatus(1L, "READY", "  Готово, заберите до 18:00  ");
+
+        assertThat(order.getStatus()).isEqualTo("READY");
+        assertThat(order.getPublicComment()).isEqualTo("Готово, заберите до 18:00");
+        verify(history).record(eq(1L), eq(OrderEvent.Type.STATUS), anyString());
+        verify(history).record(eq(1L), eq(OrderEvent.Type.EDITED),
+                eq("Комментарий для клиента: Готово, заберите до 18:00"));
+    }
+
+    @Test
+    void updateOrderStatus_blankCommentClearsPreviousText() {
+        Order order = new Order();
+        order.setPublicComment("Старый текст");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        service.updateOrderStatus(1L, "READY", "   ");
+
+        assertThat(order.getPublicComment()).isNull();
+        verify(history).record(eq(1L), eq(OrderEvent.Type.EDITED), eq("Комментарий для клиента очищен"));
+    }
+
+    @Test
+    void updateOrderStatus_withoutCommentKeepsExistingText() {
+        Order order = new Order();
+        order.setPublicComment("Остаётся как было");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        service.updateOrderStatus(1L, "READY");
+
+        assertThat(order.getPublicComment()).isEqualTo("Остаётся как было");
+        verify(history, never()).record(any(), eq(OrderEvent.Type.EDITED), any());
     }
 
     @Test

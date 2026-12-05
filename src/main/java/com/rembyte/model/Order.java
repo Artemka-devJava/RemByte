@@ -58,6 +58,13 @@ public class Order {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    /**
+     * Комментарий для клиента: виден на публичной странице «Статус ремонта»
+     * (/status) без входа в систему. Внутренние заметки — в {@link #notes}.
+     */
+    @Column(name = "public_comment", columnDefinition = "TEXT")
+    private String publicComment;
+
     /** Мастер-исполнитель. Наружу — только assigneeId/assigneeName. */
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
@@ -192,6 +199,11 @@ public class Order {
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    @JsonProperty("publicComment")
+    public String getPublicComment() { return publicComment; }
+    @JsonProperty("publicComment")
+    public void setPublicComment(String publicComment) { this.publicComment = publicComment; }
 
     // ── Мастер ──
     public AppUser getAssignee() { return assignee; }

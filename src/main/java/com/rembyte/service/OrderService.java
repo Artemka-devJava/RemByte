@@ -60,6 +60,9 @@ public class OrderService {
             PaymentMethod.TRANSFER, "перевод",
             PaymentMethod.INSTALLMENT, "рассрочка");
 
+    /** Максимальная длина комментария для клиента (он же показывается на /status). */
+    private static final int MAX_PUBLIC_COMMENT = 500;
+
     private final OrderRepository orderRepository;
     private final OrderAttachmentRepository orderAttachmentRepository;
     private final RepairServiceRepository repairServiceRepository;
@@ -306,6 +309,17 @@ public class OrderService {
     }
 
     public Order updateOrderStatus(Long orderId, String status) {
+        return updateOrderStatus(orderId, status, null);
+    }
+
+    /**
+     * Сменить статус заказа и, если передан, текст комментария для клиента.
+     * <p>
+     * {@code publicComment == null} — комментарий не трогаем (смена статуса из
+     * старого клиента/скрипта); пустая строка — очистить. Текст виден клиенту
+     * на странице «Статус ремонта» после проверки номера заказа и телефона.
+     */
+    public Order updateOrderStatus(Long orderId, String status, String publicComment) {
         if (!OrderStatus.isKnown(status)) {
             throw new IllegalArgumentException("Неизвестный статус: " + status);
         }
@@ -316,12 +330,30 @@ public class OrderService {
         if (OrderStatus.COMPLETED.name().equals(status) && !status.equals(old)) {
             order.setCompletedAt(LocalDateTime.now());
         }
+        boolean commentChanged = false;
+        if (publicComment != null) {
+            String normalized = normalizePublicComment(publicComment);
+            commentChanged = !Objects.equals(normalized, order.getPublicComment());
+            order.setPublicComment(normalized);
+        }
         Order saved = orderRepository.save(order);
         if (!status.equals(old)) {
             history.record(orderId, OrderEvent.Type.STATUS,
                     "Статус: " + OrderStatus.labelOf(old) + " → " + OrderStatus.labelOf(status));
         }
+        if (commentChanged) {
+            history.record(orderId, OrderEvent.Type.EDITED,
+                    order.getPublicComment() == null
+                            ? "Комментарий для клиента очищен"
+                            : "Комментарий для клиента: " + order.getPublicComment());
+        }
         return saved;
+    }
+
+    private static String normalizePublicComment(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) return null;
+        return text.length() > MAX_PUBLIC_COMMENT ? text.substring(0, MAX_PUBLIC_COMMENT) : text;
     }
 
     /**

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
@@ -229,6 +229,15 @@
           <option value="COMPLETED">🏁 Завершён</option>
           <option value="CANCELLED">❌ Отменён</option>
         </select>
+      </div>
+
+      <!-- Комментарий для клиента -->
+      <div class="form-group">
+        <label for="vOrderComment" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Комментарий для клиента:</label>
+        <textarea id="vOrderComment" rows="2" maxlength="500"
+                  placeholder="Например: готово, можно забирать до 18:00"
+                  style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:14px;font-family:inherit;resize:vertical;"></textarea>
+        <small class="upload-hint">Показывается клиенту на странице отслеживания рядом со статусом.</small>
       </div>
 
       <!-- Добавить оплату -->

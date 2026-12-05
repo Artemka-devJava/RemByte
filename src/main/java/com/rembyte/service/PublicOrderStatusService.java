@@ -78,6 +78,7 @@ public class PublicOrderStatusService {
             String status,
             String statusLabel,
             String statusHint,
+            String publicComment,
             String device,
             LocalDateTime createdAt,
             LocalDate dueDate,
@@ -139,6 +140,7 @@ public class PublicOrderStatusService {
                 o.getStatus(),
                 OrderStatus.labelOf(o.getStatus()),
                 HINTS.getOrDefault(o.getStatus(), ""),
+                publicComment(o.getPublicComment()),
                 device,
                 o.getCreatedAt(),
                 o.getDueDate(),
@@ -181,6 +183,13 @@ public class PublicOrderStatusService {
         if (s == null || s.isBlank()) return null;
         String t = s.trim();
         return t.length() > 120 ? t.substring(0, 117) + "…" : t;
+    }
+
+    /** Комментарий для клиента: 500 символов хватает, но из старой базы может прийти больше. */
+    private static String publicComment(String s) {
+        if (s == null || s.isBlank()) return null;
+        String t = s.trim();
+        return t.length() > 500 ? t.substring(0, 497) + "…" : t;
     }
 
     // ── ограничение перебора ──

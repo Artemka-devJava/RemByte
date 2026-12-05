@@ -522,12 +522,17 @@ const OrderAPI = {
         body: JSON.stringify(orderData)
     })),
 
-    // Обновить статус заказа
-    updateStatus: async (id, status) => _jsonOrError(
-        fetch(`${API_BASE}/orders/${id}/status?status=${encodeURIComponent(status)}`, {
+    // Обновить статус заказа; comment (если передан) — текст для клиента на /status
+    updateStatus: async (id, status, comment) => {
+        let url = `${API_BASE}/orders/${id}/status?status=${encodeURIComponent(status)}`;
+        if (comment !== null && comment !== undefined) {
+            url += `&comment=${encodeURIComponent(comment)}`;
+        }
+        return _jsonOrError(fetch(url, {
             method: 'PUT',
             headers: getCsrfOnlyHeaders()
-        })),
+        }));
+    },
 
     // Добавить позицию (услугу / разовую работу / деталь со склада {partItemId}) в заказ
     addLine: async (id, line) => _jsonOrError(fetch(`${API_BASE}/orders/${id}/lines`, {
