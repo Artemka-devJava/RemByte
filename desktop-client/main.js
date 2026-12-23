@@ -26,7 +26,6 @@ const CRM_NAV_ITEMS = [
   { label: '📋 Заказы',     route: '/orders' },
   { label: '🔧 Услуги',     route: '/services' },
   { label: '💰 Калькулятор',route: '/calculator' },
-  { label: '💬 Чат',        route: '/chat' },
   { label: '🗂️ Канбан',    route: '/kanban' },
   { label: '⚙️ Настройки', route: '/admin' },
 ];

@@ -82,11 +82,6 @@ public class WebController {
         return "users";
     }
 
-    @GetMapping("/chat")
-    public String chat() {
-        return "chat";
-    }
-
 
     @GetMapping("/plugins")
     public String plugins() {

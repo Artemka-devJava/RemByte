@@ -3,7 +3,6 @@ package com.rembyte.config;
 import com.rembyte.model.ServiceCategory;
 import com.rembyte.repository.CategoryRepository;
 import com.rembyte.service.AppUserService;
-import com.rembyte.service.ChatService;
 import com.rembyte.service.LegacyAttachmentMigrationService;
 import com.rembyte.service.OrderLineMigrationService;
 import com.rembyte.service.RepairServiceService;
@@ -24,7 +23,6 @@ public class ApplicationConfiguration {
     private final CategoryRepository categoryRepository;
     private final LegacyAttachmentMigrationService legacyAttachmentMigrationService;
     private final OrderLineMigrationService orderLineMigrationService;
-    private final ChatService chatService;
     private final KanbanService kanbanService;
 
     @Value("${fixbyte.admin.username}")
@@ -41,14 +39,12 @@ public class ApplicationConfiguration {
                                      CategoryRepository categoryRepository,
                                      LegacyAttachmentMigrationService legacyAttachmentMigrationService,
                                      OrderLineMigrationService orderLineMigrationService,
-                                     ChatService chatService,
                                      KanbanService kanbanService) {
         this.serviceService    = serviceService;
         this.userService       = userService;
         this.categoryRepository = categoryRepository;
         this.legacyAttachmentMigrationService = legacyAttachmentMigrationService;
         this.orderLineMigrationService = orderLineMigrationService;
-        this.chatService = chatService;
         this.kanbanService = kanbanService;
     }
 
@@ -79,9 +75,6 @@ public class ApplicationConfiguration {
 
             // Миграция состава заказов order_services -> order_lines
             orderLineMigrationService.migrateOnStartup();
-
-            // Конфигурация встроенного чата
-            chatService.initializeDefaultWidgetSite();
 
             // Персональные канбан-доски для системных пользователей
             kanbanService.initializeDefaultBoardForUser(adminUsername);

@@ -249,8 +249,6 @@ async function loadDashboardData() {
         if (list) list.innerHTML = '<li style="color:var(--c-danger)">Не удалось загрузить</li>';
     }
 
-    loadChatUnread(); // сам себя защищает try/catch
-
     try {
         await refreshPeriodStats();
     } catch (error) {
@@ -386,18 +384,6 @@ function renderOverdueOrders(overdue, total) {
           <span class="due-overdue">· срок был ${fmtDateD(String(o.dueDate) + 'T00:00:00')}</span>
           ${o.assigneeName ? `<span style="color:var(--c-muted);">· ${escHtmlD(o.assigneeName)}</span>` : ''}
         </li>`).join('');
-}
-
-/** Счётчик непрочитанных диалогов чата в шапке статистики. */
-async function loadChatUnread() {
-    const el = document.getElementById('chatUnread');
-    if (!el) return;
-    try {
-        const summary = await ChatAPI.getSummary();
-        el.textContent = summary?.unreadConversations ?? '0';
-    } catch {
-        el.textContent = '0';
-    }
 }
 
 // Отобразить последние заказы

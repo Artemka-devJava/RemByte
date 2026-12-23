@@ -23,9 +23,6 @@
     <a href="/calculator" class="nav-item" th:classappend="${uri == '/calculator'} ? ' active'">
       <span class="nav-icon">💰</span>Калькулятор
     </a>
-    <a href="/chat" class="nav-item" th:classappend="${uri != null and uri.startsWith('/chat')} ? ' active'">
-      <span class="nav-icon">💬</span>Чат
-    </a>
     <a href="/kanban" class="nav-item" th:classappend="${uri != null and uri.startsWith('/kanban')} ? ' active'">
       <span class="nav-icon">🗂️</span>Канбан
     </a>

@@ -49,43 +49,17 @@ public class SecurityConfig {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
-    /**
-     * Отдельная цепочка только для встраиваемого iframe-виджета чата
-     * (/widget/chat/frame): это единственная страница, которой реально нужен
-     * X-Frame-Options выключенным, чтобы её можно было встроить на сайт
-     * клиента. Всё остальное приложение (включая /login и админку) больше не
-     * теряет защиту от clickjacking из-за одной этой страницы.
-     */
     @Bean
     @Order(1)
-    public SecurityFilterChain widgetFilterChain(HttpSecurity http) throws Exception {
-        http
-            .securityMatcher("/widget/chat/**")
-            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-            .headers(headers -> headers
-                .frameOptions(frame -> frame.disable())
-            );
-
-        return http.build();
-    }
-
-    @Bean
-    @Order(2)
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .userDetailsService(appUserService)
             .authorizeHttpRequests(auth -> auth
                 // Публичные ресурсы
                 .requestMatchers("/login", "/css/**", "/js/**", "/images/**", "/favicon.ico", "/error").permitAll()
-                .requestMatchers("/public/chat/**").permitAll()
                 // Страница «Статус ремонта» для клиентов: номер заказа + 4 цифры телефона.
                 // Фото отдаются по подписанным ссылкам (срок действия внутри ссылки).
                 .requestMatchers("/status", "/public/order-status", "/public/order-photo/**").permitAll()
-                // Живые уведомления чата (замена поллингу): виджет — анонимно
-                // (как и остальной публичный чат-API), панель оператора — только
-                // авторизованным ADMIN/OPERATOR (совпадает с /api/chat/**).
-                .requestMatchers("/ws/chat/public/**").permitAll()
-                .requestMatchers("/ws/chat/operator").hasAnyRole("ADMIN", "OPERATOR")
                 // Точка входа для мобильного/нативных клиентов
                 .requestMatchers("/api/auth/**").permitAll()
                 // H2-консоль (есть только в профиле h2) — прямой доступ к базе,
@@ -125,17 +99,16 @@ public class SecurityConfig {
                 .deleteCookies("JSESSIONID")
                 .permitAll()
             )
-            // CSRF: см. browserCsrfMatcher(). Без токена — только публичный чат и
-            // страница статуса (анонимные, без сессии), вход нативных клиентов
-            // (/api/auth/**) и H2-консоль (её формы токен не умеют; она и так ADMIN).
+            // CSRF: см. browserCsrfMatcher(). Без токена — страница статуса
+            // (анонимная, без сессии), вход нативных клиентов (/api/auth/**) и
+            // H2-консоль (её формы токен не умеют; она и так ADMIN).
             .csrf(csrf -> csrf
                 .requireCsrfProtectionMatcher(browserCsrfMatcher())
-                .ignoringRequestMatchers("/public/chat/**", "/public/order-status", "/h2-console/**", "/api/auth/**")
+                .ignoringRequestMatchers("/public/order-status", "/h2-console/**", "/api/auth/**")
             )
             // X-Frame-Options: SAMEORIGIN — блокирует встраивание в чужие сайты
             // (clickjacking), но не мешает H2-консоли (её внутренние фреймы —
-            // тот же origin). Кросс-доменный iframe нужен только виджету чата,
-            // у него отдельная цепочка (widgetFilterChain) выше.
+            // тот же origin).
             .headers(headers -> headers
                 .frameOptions(frame -> frame.sameOrigin())
             );

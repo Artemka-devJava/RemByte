@@ -207,64 +207,6 @@
           </div>
 
           <div class="card">
-            <div class="card-header">
-              <h2>💬 Настройки виджета чата</h2>
-              <button class="btn btn-sm btn-primary" onclick="saveChatWidgetSettings()">💾 Сохранить</button>
-            </div>
-            <div class="card-body">
-              <div class="settings-section">
-                <div class="backup-info">
-                  Вставьте generated script-код на сайт — виджет откроется как всплывающее окно, а диалоги будут приходить в CRM.
-                </div>
-                <div class="setting-row">
-                  <label for="chatSiteKey">Site key</label>
-                  <input id="chatSiteKey" type="text" placeholder="main-site">
-                </div>
-                <div class="setting-row">
-                  <label for="chatDisplayName">Название сайта / проекта</label>
-                  <input id="chatDisplayName" type="text" placeholder="Основной сайт">
-                </div>
-                <div class="setting-row">
-                  <label for="chatWidgetTitle">Заголовок виджета</label>
-                  <input id="chatWidgetTitle" type="text" placeholder="FixByte — онлайн чат">
-                </div>
-                <div class="setting-row">
-                  <label for="chatAccentColor">Акцентный цвет</label>
-                  <input id="chatAccentColor" type="text" placeholder="#3699d9">
-                </div>
-                <div class="setting-row">
-                  <label for="chatWelcomeMessage">Приветственное сообщение</label>
-                  <textarea id="chatWelcomeMessage" rows="4" style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:13.5px;font-family:inherit;color:var(--c-text);background:var(--c-card);"></textarea>
-                </div>
-                <div class="setting-row">
-                  <label for="chatAllowedOriginsText">Разрешённые origins</label>
-                  <textarea id="chatAllowedOriginsText" rows="4" placeholder="https://fix-byte.ru&#10;https://www.fix-byte.ru" style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:13.5px;font-family:inherit;color:var(--c-text);background:var(--c-card);"></textarea>
-                </div>
-                <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--c-text);cursor:pointer;">
-                  <input id="chatWidgetEnabled" type="checkbox" style="width:16px;height:16px;accent-color:var(--c-primary);">
-                  Виджет активен
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>🧩 Код вставки на сайт</h2>
-              <button class="btn btn-sm btn-secondary" onclick="copyChatEmbedCode()">📋 Скопировать</button>
-            </div>
-            <div class="card-body">
-              <div class="settings-section">
-                <div class="backup-info">
-                  Разместите этот код перед <code>&lt;/body&gt;</code> на вашем сайте.
-                </div>
-                <label for="chatEmbedCode">Готовый script-код</label>
-                <textarea id="chatEmbedCode" rows="7" readonly style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:12.5px;font-family:Consolas,monospace;color:var(--c-text);background:var(--c-card);"></textarea>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
             <div class="card-header"><h2>📦 Установить плагин</h2></div>
             <div class="card-body">
               <div class="settings-section">
@@ -495,7 +437,6 @@ function switchTab(tabId) {
     if (tabId === 'tabPlugins') {
         renderPluginList();
         loadBuiltInPluginSettings();
-        loadChatWidgetSettings();
     }
 }
 
@@ -535,70 +476,6 @@ async function updateNotesPluginSetting(enabled) {
         console.error('Failed to update plugin settings', e);
         showNotification('Ошибка сети при обновлении настройки плагина', 'error');
         await loadBuiltInPluginSettings();
-    }
-}
-
-async function loadChatWidgetSettings() {
-    try {
-        const data = await ChatAPI.getWidgetSite();
-        if (!data || data.error) return;
-
-        document.getElementById('chatSiteKey').value = data.siteKey || 'main-site';
-        document.getElementById('chatDisplayName').value = data.displayName || '';
-        document.getElementById('chatWidgetTitle').value = data.widgetTitle || '';
-        document.getElementById('chatAccentColor').value = data.accentColor || '#3699d9';
-        document.getElementById('chatWelcomeMessage').value = data.welcomeMessage || '';
-        document.getElementById('chatAllowedOriginsText').value = data.allowedOriginsText || '';
-        document.getElementById('chatWidgetEnabled').checked = data.enabled !== false;
-        renderChatEmbedCode();
-    } catch (e) {
-        console.error('Failed to load chat widget settings', e);
-    }
-}
-
-function renderChatEmbedCode() {
-    const origin = window.location.origin.replace(/\/$/, '');
-    const siteKey = (document.getElementById('chatSiteKey')?.value || 'main-site').trim() || 'main-site';
-    document.getElementById('chatEmbedCode').value = [
-        '<script',
-        `  src="${origin}/js/chat-widget-loader.js"`,
-        `  data-chat-site-key="${siteKey}"`,
-        `  data-chat-base-url="${origin}">`,
-        '</' + 'script>'
-    ].join('\n');
-}
-
-async function saveChatWidgetSettings() {
-    const payload = {
-        siteKey: document.getElementById('chatSiteKey').value.trim(),
-        displayName: document.getElementById('chatDisplayName').value.trim(),
-        widgetTitle: document.getElementById('chatWidgetTitle').value.trim(),
-        welcomeMessage: document.getElementById('chatWelcomeMessage').value.trim(),
-        accentColor: document.getElementById('chatAccentColor').value.trim(),
-        allowedOriginsText: document.getElementById('chatAllowedOriginsText').value,
-        enabled: document.getElementById('chatWidgetEnabled').checked
-    };
-
-    const result = await ChatAPI.saveWidgetSite(payload);
-    if (!result || result.error) {
-        showNotification(result?.error || 'Не удалось сохранить настройки чата', 'error');
-        return;
-    }
-
-    showNotification('Настройки виджета чата сохранены', 'success');
-    await loadChatWidgetSettings();
-}
-
-async function copyChatEmbedCode() {
-    renderChatEmbedCode();
-    const textarea = document.getElementById('chatEmbedCode');
-    try {
-        await navigator.clipboard.writeText(textarea.value);
-        showNotification('Код вставки скопирован', 'success');
-    } catch {
-        textarea.select();
-        document.execCommand('copy');
-        showNotification('Код вставки скопирован', 'success');
     }
 }
 
@@ -1156,17 +1033,12 @@ document.addEventListener('DOMContentLoaded', () => {
     window.ThemeManager?.initAdminThemeControl?.();
     renderPluginList();
     loadBuiltInPluginSettings();
-    loadChatWidgetSettings();
-    renderChatEmbedCode();
 
     const notesToggle = document.getElementById('notesPluginEnabledToggle');
     notesToggle?.addEventListener('change', (e) => {
         updateNotesPluginSetting(e.target.checked);
     });
 
-
-    ['chatSiteKey', 'chatDisplayName', 'chatWidgetTitle', 'chatAccentColor', 'chatWelcomeMessage', 'chatAllowedOriginsText']
-        .forEach(id => document.getElementById(id)?.addEventListener('input', renderChatEmbedCode));
 
     // Открыть вкладку из URL-хеша (#tabUsers, #tabDatabase, ...)
     const hash = location.hash.replace('#', '');
