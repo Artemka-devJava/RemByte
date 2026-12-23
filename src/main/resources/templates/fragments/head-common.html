@@ -14,7 +14,7 @@
 
   <script>
     (function () {
-      var saved = localStorage.getItem('fixbyte-theme') || 'system';
+      var saved = localStorage.getItem('fixbyte-theme') || 'fixbyte';
       var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       var effective = saved === 'system' ? (isDark ? 'dark' : 'light') : saved;
       document.documentElement.setAttribute('data-theme', effective);

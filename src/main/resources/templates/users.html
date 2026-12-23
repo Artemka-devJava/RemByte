@@ -1,15 +1,15 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
   <th:block th:replace="~{fragments/head-common :: commonHead('FixByte CRM — Пользователи')}"></th:block>
   <style>
     .sidebar-user{padding:12px 14px;border-top:1px solid rgba(255,255,255,.07);margin-top:auto;}
-    .sidebar-user-name{font-size:12px;color:#64748b;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .sidebar-user-name{font-size:12px;color:var(--sidebar-text);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .btn-sidebar-logout{display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.2);border-radius:7px;color:#fca5a5;font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .2s;}
     .btn-sidebar-logout:hover{background:rgba(239,68,68,.2);color:#fff;}
     .role-admin    { background:#fef9c3; color:#a16207; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:700; }
-    .role-operator { background:#dbeafe; color:#1d4ed8; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:700; }
+    .role-operator { background:var(--c-primary-l); color:var(--c-info); padding:3px 10px; border-radius:20px; font-size:11px; font-weight:700; }
   </style>
 </head>
 <body>

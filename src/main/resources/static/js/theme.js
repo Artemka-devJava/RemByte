@@ -10,7 +10,9 @@
 
   function getMode() {
     const saved = localStorage.getItem(STORAGE_KEY);
-    return VALID_THEMES.includes(saved) ? saved : 'system';
+    // По умолчанию — фирменная светлая тема FixByte (как на fix-byte.ru),
+    // а не следование системной тёмной теме.
+    return VALID_THEMES.includes(saved) ? saved : 'fixbyte';
   }
 
   function applyTheme(mode) {
