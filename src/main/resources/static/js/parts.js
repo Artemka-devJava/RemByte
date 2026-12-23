@@ -701,12 +701,14 @@ function renderLotCard(lot) {
 
     return `
     <div class="lot-card">
-        ${partMediaHtml(lotPreviewUrl(lot), lot.title)}
         <div class="lot-head">
-            <div class="part-title">🧩 ${escHtml(lot.title)}</div>
-            <span class="status-badge status-${lot.status.toLowerCase()}">${lot.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
+            <div class="lot-cover">${partMediaHtml(lotPreviewUrl(lot), lot.title)}</div>
+            <div class="lot-head-main">
+                <div class="part-title">🧩 ${escHtml(lot.title)}</div>
+                <div class="lot-meta">Деталей: ${items.length}</div>
+                <span class="status-badge status-${lot.status.toLowerCase()}">${lot.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
+            </div>
         </div>
-        <div class="lot-meta">Деталей: ${items.length}</div>
         <ul class="lot-items-list">${itemsHtml}</ul>
         ${soldBlock}
         <div class="card-actions">
