@@ -57,6 +57,10 @@ public class PartItem {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    /** URL первого фото детали (заполняется сервисом) — для превью в карточке списка. */
+    @Transient
+    private String previewUrl;
+
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -105,6 +109,11 @@ public class PartItem {
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    @JsonProperty("previewUrl")
+    public String getPreviewUrl() { return previewUrl; }
+    @JsonProperty("previewUrl")
+    public void setPreviewUrl(String previewUrl) { this.previewUrl = previewUrl; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

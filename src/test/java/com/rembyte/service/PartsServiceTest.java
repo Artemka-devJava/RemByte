@@ -2,6 +2,7 @@ package com.rembyte.service;
 
 import com.rembyte.model.Money;
 import com.rembyte.model.PartItem;
+import com.rembyte.model.PartItemPhoto;
 import com.rembyte.model.PartLot;
 import com.rembyte.model.PartsBudget;
 import com.rembyte.repository.PartItemPhotoRepository;
@@ -62,6 +63,36 @@ class PartsServiceTest {
 
         assertThat(created.getStatus()).isEqualTo("IN_STOCK");
         assertThat(created.getTitle()).isEqualTo("RAM 8GB");
+    }
+
+    @Test
+    void getAllItems_attachesPreviewFromNewestPhoto() {
+        PartItem it = new PartItem();
+        it.setId(5L);
+        when(itemRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(it));
+
+        PartItemPhoto photo = new PartItemPhoto();
+        photo.setId(77L);
+        photo.setItem(it);
+        when(photoRepository.findByItem_IdInOrderByCreatedAtDescIdDesc(List.of(5L)))
+                .thenReturn(List.of(photo));
+
+        List<PartItem> items = service.getAllItems(null);
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).getPreviewUrl()).isEqualTo("/api/parts/5/photos/77/raw");
+    }
+
+    @Test
+    void getAllItems_leavesPreviewEmptyWhenNoPhotos() {
+        PartItem it = new PartItem();
+        it.setId(6L);
+        when(itemRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(it));
+
+        List<PartItem> items = service.getAllItems(null);
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).getPreviewUrl()).isNull();
     }
 
     @Test

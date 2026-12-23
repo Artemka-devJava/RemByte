@@ -18,7 +18,10 @@ import org.springframework.web.multipart.MultipartFile;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Учёт закупки/перепродажи комплектующих: отдельные детали и сборные лоты.
@@ -62,8 +65,11 @@ public class PartsService {
     }
 
     public List<PartItem> getAllItems(String status) {
-        if (status == null || status.isBlank()) return itemRepository.findAllByOrderByCreatedAtDesc();
-        return itemRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase());
+        List<PartItem> items = (status == null || status.isBlank())
+                ? itemRepository.findAllByOrderByCreatedAtDesc()
+                : itemRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase());
+        attachPreviews(items);
+        return items;
     }
 
     /**
@@ -72,14 +78,21 @@ public class PartsService {
      */
     public Page<PartItem> getItemsPage(String status, Pageable pageable) {
         String normalized = (status == null || status.isBlank()) ? STATUS_SOLD : status.toUpperCase();
+        Page<PartItem> page;
         if (STATUS_SOLD.equals(normalized)) {
-            return itemRepository.findByStatusIn(List.of(STATUS_SOLD, STATUS_USED), pageable);
+            page = itemRepository.findByStatusIn(List.of(STATUS_SOLD, STATUS_USED), pageable);
+        } else {
+            page = itemRepository.findByStatus(normalized, pageable);
         }
-        return itemRepository.findByStatus(normalized, pageable);
+        attachPreviews(page.getContent());
+        return page;
     }
 
     public Optional<PartItem> getItemById(Long id) {
-        return itemRepository.findById(id);
+        return itemRepository.findById(id).map(item -> {
+            attachPreviews(List.of(item));
+            return item;
+        });
     }
 
     public PartItem updateItem(Long id, PartItem data) {
@@ -170,6 +183,30 @@ public class PartsService {
         return photoRepository.findByItem_IdOrderByCreatedAtDesc(itemId);
     }
 
+    /**
+     * Подставляет каждой детали URL её первого (самого свежего) фото — для превью
+     * в карточках списка. Один запрос на весь список, без N+1.
+     */
+    private void attachPreviews(List<PartItem> items) {
+        if (items == null || items.isEmpty()) return;
+        List<Long> ids = items.stream()
+                .map(PartItem::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return;
+        Map<Long, String> previews = photoRepository
+                .findByItem_IdInOrderByCreatedAtDescIdDesc(ids)
+                .stream()
+                .collect(Collectors.toMap(
+                        p -> p.getItem().getId(),
+                        PartItemPhoto::getUrl,
+                        (first, second) -> first));
+        for (PartItem item : items) {
+            item.setPreviewUrl(previews.get(item.getId()));
+        }
+    }
+
     public List<PartItemPhoto> addPhotos(Long itemId, MultipartFile[] files) {
         PartItem item = requireItem(itemId);
         if (files == null || files.length == 0) throw new IllegalArgumentException("Файлы не переданы");
@@ -217,11 +254,16 @@ public class PartsService {
     // ── Лоты ───────────────────────────────────────────────────
 
     public List<PartLot> getAllLots() {
-        return lotRepository.findAllByOrderByCreatedAtDesc();
+        List<PartLot> lots = lotRepository.findAllByOrderByCreatedAtDesc();
+        attachPreviews(lots.stream().flatMap(lot -> lot.getItems().stream()).toList());
+        return lots;
     }
 
     public Optional<PartLot> getLotById(Long id) {
-        return lotRepository.findById(id);
+        return lotRepository.findById(id).map(lot -> {
+            attachPreviews(lot.getItems());
+            return lot;
+        });
     }
 
     public PartLot createLot(String title, List<Long> itemIds) {
@@ -231,6 +273,7 @@ public class PartsService {
         }
         PartLot lot = lotRepository.save(new PartLot(title.trim()));
         assignItemsToLot(lot, itemIds);
+        attachPreviews(lot.getItems());
         return lot;
     }
 
@@ -247,7 +290,9 @@ public class PartsService {
             }
         }
         assignItemsToLot(lot, itemIds);
-        return lotRepository.save(lot);
+        PartLot saved = lotRepository.save(lot);
+        attachPreviews(saved.getItems());
+        return saved;
     }
 
     private void assignItemsToLot(PartLot lot, List<Long> itemIds) {

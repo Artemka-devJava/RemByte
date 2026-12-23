@@ -1657,6 +1657,12 @@ a:hover { text-decoration: underline; }
 
 .part-card { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 15px; display: flex; flex-direction: column; gap: 7px; background: var(--c-card); transition: border-color .15s, box-shadow .15s; }
 .part-card:hover { border-color: #cfe5f5; box-shadow: var(--s1); }
+.part-media { aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--c-bg); border: 1px solid var(--c-border); display: flex; align-items: center; justify-content: center; }
+.part-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+.part-card:hover .part-media img, .lot-card:hover .part-media img { transform: scale(1.03); }
+.part-media--empty { border-style: dashed; }
+.part-media-empty { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--c-muted); font-size: 11.5px; }
+.part-media-icon { font-size: 30px; line-height: 1; opacity: .5; }
 .part-title { font-weight: 700; font-size: 14.5px; color: var(--c-ink); }
 .part-meta, .part-price { font-size: 12.5px; color: var(--c-muted); }
 .part-price b { color: var(--c-ink); font-weight: 600; }

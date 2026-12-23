@@ -373,6 +373,7 @@ function renderItemCard(item) {
 
     return `
     <div class="part-card" title="Открыть карточку детали" onclick="openItemCard(${item.id})">
+        ${partMediaHtml(item.previewUrl, item.title)}
         <div class="part-title">${escHtml(item.title)}</div>
         <div class="part-meta">${escHtml(item.category || 'Без категории')}${item.source ? ' · ' + escHtml(item.source) : ''}</div>
         <div class="part-price">Закупка: <b>${formatCurrency(item.purchasePrice)}</b> · ${formatDate(item.purchaseDate)}</div>
@@ -394,6 +395,34 @@ function renderItemCard(item) {
 function shortenText(s, max) {
     const t = String(s || '').trim();
     return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
+
+/** Превью детали: первое фото, а если его нет (или картинка не загрузилась) — заглушка. */
+function partPlaceholderHtml() {
+    return `<div class="part-media-empty"><span class="part-media-icon">📦</span><span>Нет фото</span></div>`;
+}
+
+function partMediaHtml(url, alt) {
+    if (url) {
+        return `<div class="part-media">
+            <img src="${escHtml(url)}" alt="${escHtml(alt || 'Фото детали')}" loading="lazy"
+                 onerror="partMediaFallback(this)">
+        </div>`;
+    }
+    return `<div class="part-media part-media--empty">${partPlaceholderHtml()}</div>`;
+}
+
+function partMediaFallback(img) {
+    if (!img || !img.parentElement) return;
+    img.parentElement.classList.add('part-media--empty');
+    img.parentElement.innerHTML = partPlaceholderHtml();
+}
+
+/** Для лота-обложки берём фото первой детали, у которой оно есть. */
+function lotPreviewUrl(lot) {
+    const items = lot.items || [];
+    const withPhoto = items.find(i => i.previewUrl);
+    return withPhoto ? withPhoto.previewUrl : null;
 }
 
 function toggleSelect(id, checked) {
@@ -567,6 +596,7 @@ async function uploadItemPhotos() {
     if (res && res.error) { showNotification('Ошибка: ' + res.error, 'error'); return; }
     input.value = '';
     loadItemPhotos();
+    loadItems();
     showNotification('Фото загружены', 'success');
 }
 
@@ -574,6 +604,7 @@ async function deleteItemPhoto(photoId) {
     if (!(await confirmAction('Удалить фото?'))) return;
     await PartsAPI.deletePhoto(currentPhotosItemId, photoId);
     loadItemPhotos();
+    loadItems();
 }
 
 // ===== Продажа (деталь или лот) =====
@@ -670,6 +701,7 @@ function renderLotCard(lot) {
 
     return `
     <div class="lot-card">
+        ${partMediaHtml(lotPreviewUrl(lot), lot.title)}
         <div class="lot-head">
             <div class="part-title">🧩 ${escHtml(lot.title)}</div>
             <span class="status-badge status-${lot.status.toLowerCase()}">${lot.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
