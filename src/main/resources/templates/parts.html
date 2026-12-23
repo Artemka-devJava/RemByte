@@ -15,16 +15,54 @@
     </header>
 
     <main class="content">
-      <div class="stats-grid" style="grid-template-columns:repeat(5,1fr);">
-        <div class="stat-card"><div class="stat-icon">💼</div><div class="stat-label">Баланс</div><div class="number" id="statBalance">—</div></div>
-        <div class="stat-card"><div class="stat-icon">📈</div><div class="stat-label">Прибыль за период</div><div class="number" id="statProfit">—</div></div>
-        <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-label">Выручка за период</div><div class="number" id="statRevenue">—</div></div>
-        <div class="stat-card"><div class="stat-icon">🛒</div><div class="stat-label">Закуплено за период</div><div class="number" id="statPurchased">—</div></div>
-        <div class="stat-card"><div class="stat-icon">🏬</div><div class="stat-label">Склад (себестоимость)</div><div class="number" id="statInventory">—</div></div>
+      <div class="stats-grid parts-stats" style="grid-template-columns:repeat(5,1fr);">
+        <div class="stat-card">
+          <div class="stat-icon">💼</div>
+          <div class="stat-label">Баланс</div>
+          <div class="number" id="statBalance">—</div>
+          <div class="stat-sub">бюджет + продажи − закупки</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">📈</div>
+          <div class="stat-label">Прибыль за период</div>
+          <div class="number" id="statProfit">—</div>
+          <div class="stat-sub">продажи − закупка проданного</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">💰</div>
+          <div class="stat-label">Выручка за период</div>
+          <div class="number" id="statRevenue">—</div>
+          <div class="stat-sub">сумма продаж</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">🛒</div>
+          <div class="stat-label">Закуплено за период</div>
+          <div class="number" id="statPurchased">—</div>
+          <div class="stat-sub">траты на новые детали</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">🏬</div>
+          <div class="stat-label">Склад (себестоимость)</div>
+          <div class="number" id="statInventory">—</div>
+          <div class="stat-sub">деньги в деталях «В наличии»</div>
+        </div>
       </div>
 
-      <div class="filter-bar">
-        <label>Период:</label>
+      <details class="parts-help">
+        <summary>💡 Как пользоваться разделом</summary>
+        <div class="parts-help-body">
+          <ol>
+            <li><b>Закупка.</b> Нажмите «+ Новая деталь» и укажите название, категорию, цену и дату закупки — деталь появится во вкладке «Детали» со статусом «В наличии».</li>
+            <li><b>Продажа.</b> В карточке детали нажмите «Продано» и укажите цену — деталь уйдёт в «Продано», а прибыль (цена продажи − закупка) посчитается автоматически.</li>
+            <li><b>В ремонт.</b> Если деталь ставится в заказ, добавьте её из карточки заказа — здесь она получит статус «В заказе» со ссылкой на этот заказ.</li>
+            <li><b>Лот.</b> Отметьте «в лот» две и более детали и нажмите «Собрать лот» — лот продаётся одной суммой, а потом его можно «Разобрать» обратно.</li>
+          </ol>
+          <p class="parts-help-note">«Стартовый бюджет» — сумма, с которой вы начали закупки: баланс считается как бюджет + продажи − закупки. «Склад» — себестоимость деталей, которые ещё лежат в наличии. Период вверху влияет на «Прибыль», «Выручку» и «Закуплено за период», но не на баланс и склад.</p>
+        </div>
+      </details>
+
+      <div class="filter-bar parts-period-bar">
+        <label for="periodSelect">Период статистики:</label>
         <select id="periodSelect" onchange="loadStats()">
           <option value="today">Сегодня</option>
           <option value="week">7 дней</option>
@@ -32,27 +70,55 @@
           <option value="all">Всё время</option>
         </select>
 
-        <label style="margin-left:16px;">Стартовый бюджет:</label>
-        <input type="number" id="budgetInput" style="width:120px;padding:8px 10px;border:1.5px solid var(--c-border);border-radius:7px;">
-        <button class="btn btn-sm btn-secondary" onclick="saveBudget()">Сохранить</button>
+        <span class="parts-budget-wrap">
+          <label for="budgetInput">Стартовый бюджет, ₽:</label>
+          <input type="number" id="budgetInput" class="budget-input" min="0" step="1"
+                 title="Деньги, с которых вы начали закупки. От этой суммы считается баланс.">
+          <button class="btn btn-sm btn-secondary" onclick="saveBudget()">Сохранить</button>
+        </span>
       </div>
 
-      <div class="filter-bar">
-        <button class="btn btn-sm" id="viewTabItems" onclick="switchView('items')">📦 Детали</button>
-        <button class="btn btn-sm" id="viewTabLots" onclick="switchView('lots')">🧩 Лоты</button>
-        <select id="itemCategoryFilter" onchange="renderItemsGrouped()" style="margin-left:auto;">
-          <option value="">Все категории</option>
-        </select>
-        <select id="itemStatusFilter" onchange="loadItems()">
-          <option value="">Все статусы</option>
-          <option value="IN_STOCK">В наличии</option>
-          <option value="SOLD">Продано</option>
-        </select>
-        <button class="btn btn-sm btn-secondary" id="btnMakeLot" style="display:none;" onclick="openCreateLotModal()">🧩 Собрать лот из выбранных</button>
+      <div class="parts-tabs-row">
+        <div class="parts-tabs">
+          <button type="button" class="parts-tab" id="viewTabItems" onclick="switchView('items')">
+            📦 Детали<span class="tab-count" id="tabCountItems">0</span>
+          </button>
+          <button type="button" class="parts-tab" id="viewTabLots" onclick="switchView('lots')">
+            🧩 Лоты<span class="tab-count" id="tabCountLots">0</span>
+          </button>
+        </div>
+
+        <div class="parts-toolbar" id="itemsToolbar">
+          <input type="search" id="partsSearch" class="parts-search"
+                 placeholder="🔍 Найти по названию, категории, источнику, заметке…"
+                 oninput="renderItemsGrouped()">
+          <select id="partsSort" onchange="renderItemsGrouped()" title="Сортировка деталей">
+            <option value="date-desc">Сначала новые</option>
+            <option value="date-asc">Сначала старые</option>
+            <option value="price-desc">Дороже сначала</option>
+            <option value="price-asc">Дешевле сначала</option>
+            <option value="title">По названию</option>
+          </select>
+          <select id="itemCategoryFilter" onchange="renderItemsGrouped()" title="Фильтр по категории">
+            <option value="">Все категории</option>
+          </select>
+          <select id="itemStatusFilter" onchange="loadItems()" title="Фильтр по статусу">
+            <option value="">Все статусы</option>
+            <option value="IN_STOCK">В наличии</option>
+            <option value="SOLD">Продано</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="selectionBar" class="selection-bar" hidden>
+        <span class="selection-info" id="selectionInfo"></span>
+        <button class="btn btn-sm btn-primary" id="btnMakeLot" onclick="openCreateLotModal()">🧩 Собрать лот</button>
+        <button class="btn btn-sm btn-secondary" onclick="clearSelection()">Снять выбор</button>
       </div>
 
       <div id="itemsView">
         <div class="card"><div class="card-body">
+          <div id="itemsSummary" class="parts-summary" hidden></div>
           <div id="itemsGrid" class="parts-grid"><p class="empty">Загрузка...</p></div>
           <div id="soldItemsPagination" class="pagination-bar"></div>
         </div></div>
@@ -60,6 +126,7 @@
 
       <div id="lotsView" style="display:none;">
         <div class="card"><div class="card-body">
+          <div id="lotsSummary" class="parts-summary"></div>
           <div id="lotsList"><p class="empty">Загрузка...</p></div>
         </div></div>
       </div>
@@ -78,33 +145,35 @@
     <div class="modal-body">
       <form id="createItemForm" onsubmit="submitCreateItem(event)">
         <div class="form-group">
-          <label>Название:</label>
-          <input type="text" id="itemTitle" required placeholder="RTX 3060 12GB">
+          <label for="itemTitle">Название <span class="req">*</span></label>
+          <input type="text" id="itemTitle" required placeholder="Например: RTX 3060 12GB">
         </div>
         <div class="form-group">
-          <label>Категория:</label>
+          <label for="itemCategory">Категория</label>
           <input type="text" id="itemCategory" list="categoryList" placeholder="Видеокарта">
-          <datalist id="categoryList"></datalist>
+          <small class="upload-hint">Из списка уже использованных категорий или новая — так детали будут сгруппированы.</small>
         </div>
         <div class="form-group">
-          <label>Источник:</label>
-          <input type="text" id="itemSource" value="Авито">
+          <label for="itemSource">Источник (где куплено)</label>
+          <input type="text" id="itemSource" value="Авито" placeholder="Авито, поставщик, клиент…">
         </div>
         <div class="form-group">
-          <label>Цена закупки:</label>
-          <input type="number" id="itemPurchasePrice" required min="0" step="1">
+          <label for="itemPurchasePrice">Цена закупки, ₽ <span class="req">*</span></label>
+          <input type="number" id="itemPurchasePrice" required min="0" step="1" placeholder="12000">
+          <small class="upload-hint">От этой суммы считается прибыль при продаже.</small>
         </div>
         <div class="form-group">
-          <label>Дата закупки:</label>
+          <label for="itemPurchaseDate">Дата закупки</label>
           <input type="datetime-local" id="itemPurchaseDate">
         </div>
         <div class="form-group">
-          <label>Фото:</label>
+          <label for="itemPhotos">Фото</label>
           <input type="file" id="itemPhotos" accept="image/*" multiple>
+          <small class="upload-hint">Можно выбрать несколько — они загрузятся сразу после создания детали.</small>
         </div>
         <div class="form-group">
-          <label>Заметки:</label>
-          <textarea id="itemNotes" placeholder="Состояние, комплектация..."></textarea>
+          <label for="itemNotes">Заметки</label>
+          <textarea id="itemNotes" placeholder="Состояние, комплектация, серийный номер…"></textarea>
         </div>
         <button type="submit" class="btn btn-primary btn-block">Добавить деталь</button>
       </form>
@@ -120,31 +189,31 @@
       <button class="close" onclick="closeModal('itemCardModal')">&times;</button>
     </div>
     <div class="modal-body">
-      <div id="itemCardStatusRow" style="margin-bottom:12px;"></div>
+      <div id="itemCardStatusRow" class="parts-card-status"></div>
       <form id="editItemForm" onsubmit="submitEditItem(event)">
         <div class="form-group">
-          <label>Название:</label>
+          <label for="editItemTitle">Название <span class="req">*</span></label>
           <input type="text" id="editItemTitle" required>
         </div>
         <div class="form-group">
-          <label>Категория:</label>
+          <label for="editItemCategory">Категория</label>
           <input type="text" id="editItemCategory" list="categoryList">
         </div>
         <div class="form-group">
-          <label>Источник:</label>
+          <label for="editItemSource">Источник (где куплено)</label>
           <input type="text" id="editItemSource">
         </div>
         <div class="form-group">
-          <label>Цена закупки:</label>
+          <label for="editItemPurchasePrice">Цена закупки, ₽ <span class="req">*</span></label>
           <input type="number" id="editItemPurchasePrice" required min="0" step="1">
         </div>
         <div class="form-group">
-          <label>Дата закупки:</label>
+          <label for="editItemPurchaseDate">Дата закупки</label>
           <input type="datetime-local" id="editItemPurchaseDate">
         </div>
         <div class="form-group">
-          <label>Заметки:</label>
-          <textarea id="editItemNotes" placeholder="Состояние, комплектация..."></textarea>
+          <label for="editItemNotes">Заметки</label>
+          <textarea id="editItemNotes" placeholder="Состояние, комплектация, серийный номер…"></textarea>
         </div>
         <button type="submit" class="btn btn-primary btn-block">Сохранить изменения</button>
       </form>
@@ -167,6 +236,7 @@
     <div class="modal-body">
       <div id="itemPhotosGrid" class="photo-grid"></div>
       <div class="form-group">
+        <label for="itemPhotosUploadInput">Добавить фото</label>
         <input type="file" id="itemPhotosUploadInput" accept="image/*" multiple>
       </div>
       <button class="btn btn-primary btn-block" onclick="uploadItemPhotos()">Загрузить</button>
@@ -183,12 +253,13 @@
     </div>
     <div class="modal-body">
       <form id="sellForm" onsubmit="submitSell(event)">
+        <div id="sellInfo" class="sell-info"></div>
         <div class="form-group">
-          <label>Цена продажи:</label>
-          <input type="number" id="sellPrice" required min="0" step="1">
+          <label for="sellPrice">Цена продажи, ₽ <span class="req">*</span></label>
+          <input type="number" id="sellPrice" required min="0" step="1" placeholder="Например: 15000" oninput="updateSellInfo()">
         </div>
         <div class="form-group">
-          <label>Дата продажи:</label>
+          <label for="sellDate">Дата продажи</label>
           <input type="datetime-local" id="sellDate">
         </div>
         <button type="submit" class="btn btn-primary btn-block">Отметить проданным</button>
@@ -207,12 +278,13 @@
     <div class="modal-body">
       <form id="createLotForm" onsubmit="submitCreateLot(event)">
         <div class="form-group">
-          <label>Название лота:</label>
-          <input type="text" id="lotTitle" required placeholder="Сборка i5 + RTX 3060">
+          <label for="lotTitle">Название лота <span class="req">*</span></label>
+          <input type="text" id="lotTitle" required placeholder="Например: Сборка i5 + RTX 3060">
         </div>
         <div class="form-group">
-          <label>Состав:</label>
-          <ul id="lotItemsPreview" style="list-style:none;padding:0;font-size:13.5px;color:var(--c-muted);"></ul>
+          <label>Состав лота</label>
+          <ul id="lotItemsPreview" class="lot-preview"></ul>
+          <div id="lotItemsTotal" class="lot-preview-total"></div>
         </div>
         <button type="submit" class="btn btn-primary btn-block">Создать лот</button>
       </form>
@@ -230,8 +302,8 @@
     <div class="modal-body">
       <form id="editLotForm" onsubmit="submitEditLot(event)">
         <div class="form-group">
-          <label>Название лота:</label>
-          <input type="text" id="editLotTitle" required placeholder="Сборка i5 + RTX 3060">
+          <label for="editLotTitle">Название лота <span class="req">*</span></label>
+          <input type="text" id="editLotTitle" required placeholder="Например: Сборка i5 + RTX 3060">
         </div>
         <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
       </form>

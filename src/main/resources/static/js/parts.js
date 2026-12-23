@@ -4,17 +4,33 @@
 
 let currentView = 'items';
 let selectedItemIds = new Set();
-let sellContext = null; // { type: 'item'|'lot', id, title }
+let sellContext = null; // { type: 'item'|'lot', id, title, cost }
 let allItemsCache = [];
 let lastLoadedLots = [];
 
 const SOLD_CATEGORY = '__sold__';
+/** Сколько деталей категории показывать сразу (остальное — по кнопке). */
+const STOCK_PREVIEW = 12;
+const SEARCH_PLACEHOLDER = '🔍 Найти по названию, категории, источнику, заметке…';
+const expandedStockCategories = new Set();
 
 document.addEventListener('DOMContentLoaded', () => {
     switchView('items');
     loadStats();
     loadBudget();
+    loadLotsCount();
 });
+
+/** Счётчик лотов во вкладке — не ждём открытия вкладки «Лоты». */
+async function loadLotsCount() {
+    try {
+        const lots = await PartsAPI.getLots();
+        lastLoadedLots = Array.isArray(lots) ? lots : [];
+        updateTabCount('tabCountLots', lastLoadedLots.length);
+    } catch (e) {
+        /* счётчик не критичен */
+    }
+}
 
 // ===== Переключение вида =====
 
@@ -22,9 +38,18 @@ function switchView(view) {
     currentView = view;
     document.getElementById('itemsView').style.display = view === 'items' ? '' : 'none';
     document.getElementById('lotsView').style.display = view === 'lots' ? '' : 'none';
-    document.getElementById('viewTabItems').className = 'btn btn-sm ' + (view === 'items' ? 'btn-primary' : 'btn-secondary');
-    document.getElementById('viewTabLots').className = 'btn btn-sm ' + (view === 'lots' ? 'btn-primary' : 'btn-secondary');
+
+    const itemsTab = document.getElementById('viewTabItems');
+    const lotsTab = document.getElementById('viewTabLots');
+    if (itemsTab) itemsTab.classList.toggle('active', view === 'items');
+    if (lotsTab) lotsTab.classList.toggle('active', view === 'lots');
+
+    // Поиск/сортировка/фильтры относятся только к деталям.
+    const toolbar = document.getElementById('itemsToolbar');
+    if (toolbar) toolbar.style.display = view === 'items' ? '' : 'none';
+
     if (view === 'items') loadItems(); else loadLots();
+    updateSelectionBar();
 }
 
 // ===== Статистика и бюджет =====
@@ -53,7 +78,7 @@ async function loadBudget() {
 
 async function saveBudget() {
     const amount = parseFloat(document.getElementById('budgetInput').value);
-    if (Number.isNaN(amount)) { showNotification('Введите число', 'warning'); return; }
+    if (Number.isNaN(amount) || amount < 0) { showNotification('Введите сумму бюджета (0 или больше)', 'warning'); return; }
     await PartsAPI.setBudget(amount);
     showNotification('Стартовый бюджет сохранён', 'success');
     loadStats();
@@ -62,20 +87,30 @@ async function saveBudget() {
 // ===== Детали =====
 
 async function loadItems() {
-    const status = document.getElementById('itemStatusFilter').value;
     try {
-        const items = await PartsAPI.getAll(status);
-        allItemsCache = items;
+        // Берём весь список и фильтруем на клиенте: так вкладка «Детали» и счётчики
+        // всегда показывают полную картину, независимо от выбранного статуса.
+        const items = await PartsAPI.getAll();
+        allItemsCache = Array.isArray(items) ? items : [];
         selectedItemIds.clear();
-        updateMakeLotButton();
+        updateSelectionBar();
 
-        populateCategoryOptions(items);
+        // Противоречивые фильтры сбрасываем, чтобы не получить пустой список.
+        const status = document.getElementById('itemStatusFilter')?.value || '';
+        const catSelect = document.getElementById('itemCategoryFilter');
+        if (catSelect) {
+            if (status === 'SOLD' && catSelect.value && catSelect.value !== SOLD_CATEGORY) catSelect.value = '';
+            if (status === 'IN_STOCK' && catSelect.value === SOLD_CATEGORY) catSelect.value = '';
+        }
+
+        populateCategoryOptions();
+        updateTabCount('tabCountItems', allItemsCache.length);
         renderItemsGrouped();
     } catch (e) {
         console.error('Error loading parts:', e);
         showNotification('Ошибка загрузки комплектующих', 'error');
         const grid = document.getElementById('itemsGrid');
-        if (grid) grid.innerHTML = '<p class="empty">Не удалось загрузить — проверьте соединение</p>';
+        if (grid) grid.innerHTML = '<p class="empty">Не удалось загрузить — проверьте соединение и обновите страницу</p>';
     }
 }
 
@@ -84,20 +119,29 @@ function getItemCategories() {
         .sort((a, b) => a.localeCompare(b, 'ru'));
 }
 
-function getInStockCategories() {
-    return Array.from(new Set(allItemsCache.filter(i => i.status === 'IN_STOCK').map(i => (i.category || '').trim()).filter(c => c)))
-        .sort((a, b) => a.localeCompare(b, 'ru'));
+function updateTabCount(id, count) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(count || 0);
 }
 
-function populateCategoryOptions(items) {
+function populateCategoryOptions() {
     const select = document.getElementById('itemCategoryFilter');
+    if (!select) return;
     const current = select.value;
-    const categories = getInStockCategories();
+
+    const inStock = allItemsCache.filter(i => i.status === 'IN_STOCK');
+    const counts = new Map();
+    inStock.forEach(i => {
+        const c = (i.category || '').trim();
+        if (c) counts.set(c, (counts.get(c) || 0) + 1);
+    });
+    const categories = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, 'ru'));
     const soldCount = allItemsCache.filter(i => i.status === 'SOLD' || i.status === 'USED').length;
+
     select.innerHTML = '<option value="">Все категории</option>' +
-        categories.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('') +
-        (soldCount ? `<option value="${SOLD_CATEGORY}">🔴 Продано (${soldCount})</option>` : '');
-    if (current === SOLD_CATEGORY || categories.includes(current)) select.value = current;
+        categories.map(c => `<option value="${escHtml(c)}">${escHtml(c)} (${counts.get(c)})</option>`).join('') +
+        (soldCount ? `<option value="${SOLD_CATEGORY}">🔴 Вся история продаж (${soldCount})</option>` : '');
+    select.value = (current === SOLD_CATEGORY || categories.includes(current)) ? current : '';
 
     const datalist = document.getElementById('categoryList');
     if (datalist) datalist.innerHTML = getItemCategories().map(c => `<option value="${escHtml(c)}">`).join('');
@@ -107,29 +151,81 @@ function populateCategoryOptions(items) {
 // растёт неограниченно (проданное не архивируется/не чистится).
 const soldItemsPage = { page: 0, size: loadPageSize('parts-sold'), totalPages: 0, totalElements: 0 };
 
+/** В режиме «Продано» поиск/сортировка не работают (серверная история — постранично). */
+function setSoldMode(on) {
+    const search = document.getElementById('partsSearch');
+    const sort = document.getElementById('partsSort');
+    if (search) {
+        search.disabled = on;
+        search.placeholder = on ? 'Список «Продано» — поиск недоступен' : SEARCH_PLACEHOLDER;
+        if (on) search.value = '';
+    }
+    if (sort) sort.disabled = on;
+}
+
 async function renderItemsGrouped() {
     const categoryFilter = document.getElementById('itemCategoryFilter').value;
+    const statusFilter = document.getElementById('itemStatusFilter').value;
     const grid = document.getElementById('itemsGrid');
+    const summary = document.getElementById('itemsSummary');
 
     if (categoryFilter === SOLD_CATEGORY) {
+        setSoldMode(true);
+        if (summary) {
+            summary.hidden = false;
+            summary.textContent = 'История продаж и деталей в заказах — постранично. Поиск и сортировка доступны в списке деталей без фильтра «Продано».';
+        }
         await loadSoldItemsPage(0);
         return;
     }
+    setSoldMode(false);
     clearSoldItemsPagination();
 
-    if (categoryFilter) {
-        const items = allItemsCache.filter(i => i.status === 'IN_STOCK' && (i.category || '').trim() === categoryFilter);
-        grid.innerHTML = items.length ? items.map(renderItemCard).join('') : '<p class="empty">Пока нет деталей</p>';
+    if (!allItemsCache.length) {
+        if (summary) summary.hidden = true;
+        grid.innerHTML = emptyItemsAllHtml();
         return;
     }
 
-    const items = allItemsCache.filter(i => i.status === 'IN_STOCK');
-    const soldItems = allItemsCache.filter(i => i.status === 'SOLD' || i.status === 'USED');
+    const q = (document.getElementById('partsSearch')?.value || '').trim().toLowerCase();
+    const sort = document.getElementById('partsSort')?.value || 'date-desc';
 
-    if (!items.length && !soldItems.length) { grid.innerHTML = '<p class="empty">Пока нет деталей</p>'; return; }
+    const inStockAll = allItemsCache.filter(i => i.status === 'IN_STOCK');
+    let inStock = statusFilter === 'SOLD' ? [] : inStockAll.slice();
+    if (categoryFilter) inStock = inStock.filter(i => (i.category || '').trim() === categoryFilter);
+    if (q) inStock = inStock.filter(i => matchesQuery(i, q));
+    inStock = sortItems(inStock, sort);
 
+    const soldAll = statusFilter === 'IN_STOCK' ? [] : allItemsCache.filter(i => i.status === 'SOLD' || i.status === 'USED');
+    let soldMatches = q ? soldAll.filter(i => matchesQuery(i, q)) : soldAll.slice();
+    soldMatches.sort((a, b) => new Date(b.saleDate || b.purchaseDate || 0) - new Date(a.saleDate || a.purchaseDate || 0));
+    const soldPreview = categoryFilter ? [] : soldMatches.slice(0, 20);
+
+    // Подсказка-сводка над списком
+    if (summary) {
+        const sum = inStock.reduce((s, i) => s + Number(i.purchasePrice || 0), 0);
+        if (statusFilter === 'SOLD') {
+            summary.hidden = true;
+        } else if (q || categoryFilter) {
+            summary.hidden = false;
+            summary.textContent = `Найдено: ${inStock.length} из ${inStockAll.length} деталей на складе · себестоимость ${formatCurrency(sum)}`;
+        } else if (inStockAll.length) {
+            summary.hidden = false;
+            summary.textContent = `На складе: ${inStockAll.length} деталей · себестоимость ${formatCurrency(sum)}`;
+        } else {
+            summary.hidden = true;
+        }
+    }
+
+    if (!inStock.length && !soldPreview.length) {
+        grid.innerHTML = emptyFilteredHtml();
+        return;
+    }
+
+    // Группировка по категориям; внутри группы — первые STOCK_PREVIEW,
+    // остальные через «Показать ещё» (обычная пагинация сломала бы группировку).
     const groups = new Map();
-    items.forEach(i => {
+    inStock.forEach(i => {
         const cat = (i.category || '').trim() || 'Без категории';
         if (!groups.has(cat)) groups.set(cat, []);
         groups.get(cat).push(i);
@@ -140,8 +236,6 @@ async function renderItemsGrouped() {
         return a.localeCompare(b, 'ru');
     });
 
-    // В каждой категории сначала первые STOCK_PREVIEW деталей и «Показать ещё» —
-    // обычная пагинация разбила бы группировку по категориям.
     let html = sortedCats.map(cat => {
         const list = groups.get(cat);
         const expanded = expandedStockCategories.has(cat);
@@ -154,18 +248,14 @@ async function renderItemsGrouped() {
             onclick="expandStockCategory(${jsArg(cat)})">Показать ещё ${rest}</button></div>` : ''}`;
     }).join('');
 
-    // Тут — только превью последних 20 (allItemsCache и так уже полный список,
-    // но не рендерим его целиком без ограничения). Вся история — в отдельном
-    // постраничном виде через фильтр «🔴 Продано».
-    if (soldItems.length) {
-        const preview = soldItems.slice(0, 20);
+    // Продано/в заказах — краткий предпросмотр; полная история — по ссылке.
+    if (soldPreview.length) {
+        const soldTotal = soldMatches.length;
         html += `
-        <div class="parts-category-header" style="color:var(--c-muted);">
-            🔴 Продано<span class="parts-category-count">${soldItems.length}</span>
-        </div>
-        ${preview.map(renderItemCard).join('')}
-        ${soldItems.length > preview.length ? `<p class="hint" style="padding:8px 4px;">
-            Показаны последние ${preview.length} из ${soldItems.length} —
+        <div class="parts-category-header parts-category-header--sold">🔴 Продано<span class="parts-category-count">${soldTotal}</span></div>
+        ${soldPreview.map(renderItemCard).join('')}
+        ${soldTotal > soldPreview.length ? `<p class="hint" style="padding:8px 4px;">
+            Показаны последние ${soldPreview.length} из ${soldTotal} —
             <a href="#" onclick="selectSoldCategory();return false;">открыть все</a>
         </p>` : ''}`;
     }
@@ -173,9 +263,54 @@ async function renderItemsGrouped() {
     grid.innerHTML = html;
 }
 
-/** Сколько деталей категории показывать сразу (остальное — по кнопке). */
-const STOCK_PREVIEW = 12;
-const expandedStockCategories = new Set();
+function matchesQuery(item, q) {
+    const hay = [item.title, item.category, item.source, item.notes]
+        .filter(Boolean).join(' ').toLowerCase();
+    return q.split(/\s+/).filter(Boolean).every(part => hay.includes(part));
+}
+
+function sortItems(list, sort) {
+    const arr = list.slice();
+    const dateVal = (i) => new Date(i.purchaseDate || i.createdAt || 0).getTime();
+    switch (sort) {
+        case 'date-asc': arr.sort((a, b) => dateVal(a) - dateVal(b)); break;
+        case 'price-desc': arr.sort((a, b) => Number(b.purchasePrice || 0) - Number(a.purchasePrice || 0)); break;
+        case 'price-asc': arr.sort((a, b) => Number(a.purchasePrice || 0) - Number(b.purchasePrice || 0)); break;
+        case 'title': arr.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ru')); break;
+        default: arr.sort((a, b) => dateVal(b) - dateVal(a));
+    }
+    return arr;
+}
+
+function emptyItemsAllHtml() {
+    return `<div class="parts-empty">
+        <div class="parts-empty-icon">📦</div>
+        <div class="parts-empty-title">На складе пока нет деталей</div>
+        <div class="parts-empty-text">Добавьте первую деталь: название, категория, цена и дата закупки. После этого её можно будет продать или поставить в заказ.</div>
+        <button class="btn btn-primary" onclick="openCreateItemModal()">+ Новая деталь</button>
+    </div>`;
+}
+
+function emptyFilteredHtml() {
+    return `<div class="parts-empty">
+        <div class="parts-empty-icon">🔍</div>
+        <div class="parts-empty-title">Ничего не найдено</div>
+        <div class="parts-empty-text">Попробуйте изменить поиск, категорию или статус.</div>
+        <button class="btn btn-secondary" onclick="resetItemFilters()">Сбросить фильтры</button>
+    </div>`;
+}
+
+function resetItemFilters() {
+    const search = document.getElementById('partsSearch');
+    const sort = document.getElementById('partsSort');
+    const cat = document.getElementById('itemCategoryFilter');
+    const status = document.getElementById('itemStatusFilter');
+    if (search) search.value = '';
+    if (sort) sort.value = 'date-desc';
+    if (cat) cat.value = '';
+    if (status) status.value = '';
+    renderItemsGrouped();
+}
 
 function expandStockCategory(cat) {
     expandedStockCategories.add(cat);
@@ -222,22 +357,28 @@ function clearSoldItemsPagination() {
     if (el) el.innerHTML = '';
 }
 
+// ===== Карточки деталей =====
+
 function renderItemCard(item) {
     const canSell = item.status === 'IN_STOCK' && !item.lotId;
     const canSelect = item.status === 'IN_STOCK' && !item.lotId;
     const soldBlock = item.status === 'USED' ? usedInOrderBlock(item) : item.salePrice != null ? `
-        <div class="part-price">Продано: ${formatCurrency(item.salePrice)}
+        <div class="part-price">Продано: <b>${formatCurrency(item.salePrice)}</b>
             <span class="${item.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${item.profit >= 0 ? '+' : ''}${formatCurrency(item.profit)})</span>
         </div>` : '';
-    const lotBadge = item.lotId ? `<span class="badge" style="background:#ede9fe;color:#6d28d9;">В лоте: ${escHtml(item.lotTitle || '')}</span>` : '';
+    const lotBadge = item.lotId ? `<span class="badge lot-badge">🧩 В лоте: ${escHtml(item.lotTitle || '')}</span>` : '';
+    const notes = item.notes
+        ? `<div class="part-notes" title="${escHtml(item.notes)}">${escHtml(shortenText(item.notes, 90))}</div>`
+        : '';
 
     return `
-    <div class="part-card" style="cursor:pointer;" onclick="openItemCard(${item.id})">
+    <div class="part-card" title="Открыть карточку детали" onclick="openItemCard(${item.id})">
         <div class="part-title">${escHtml(item.title)}</div>
-        <div class="part-meta">${escHtml(item.category || '—')}${item.source ? ' · ' + escHtml(item.source) : ''}</div>
-        <div class="part-price">Закупка: ${formatCurrency(item.purchasePrice)} · ${formatDate(item.purchaseDate)}</div>
+        <div class="part-meta">${escHtml(item.category || 'Без категории')}${item.source ? ' · ' + escHtml(item.source) : ''}</div>
+        <div class="part-price">Закупка: <b>${formatCurrency(item.purchasePrice)}</b> · ${formatDate(item.purchaseDate)}</div>
+        ${notes}
         ${soldBlock}
-        <div>
+        <div class="part-badges">
             <span class="status-badge status-${item.status.toLowerCase()}">${partStatusLabel(item)}</span>
             ${lotBadge}
         </div>
@@ -250,13 +391,49 @@ function renderItemCard(item) {
     </div>`;
 }
 
-function toggleSelect(id, checked) {
-    if (checked) selectedItemIds.add(id); else selectedItemIds.delete(id);
-    updateMakeLotButton();
+function shortenText(s, max) {
+    const t = String(s || '').trim();
+    return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-function updateMakeLotButton() {
-    document.getElementById('btnMakeLot').style.display = selectedItemIds.size >= 2 ? '' : 'none';
+function toggleSelect(id, checked) {
+    if (checked) selectedItemIds.add(id); else selectedItemIds.delete(id);
+    updateSelectionBar();
+}
+
+/** Панель выбранных для лота: видна, пока выбрана хотя бы одна деталь. */
+function updateSelectionBar() {
+    const bar = document.getElementById('selectionBar');
+    if (!bar) return;
+    const n = selectedItemIds.size;
+    if (!n || currentView !== 'items') { bar.hidden = true; return; }
+
+    const selected = allItemsCache.filter(i => selectedItemIds.has(i.id));
+    const sum = selected.reduce((s, i) => s + Number(i.purchasePrice || 0), 0);
+    const info = document.getElementById('selectionInfo');
+    if (info) info.textContent = `Выбрано: ${n} ${plural(n, 'деталь', 'детали', 'деталей')} · себестоимость ${formatCurrency(sum)}`;
+
+    const btn = document.getElementById('btnMakeLot');
+    if (btn) {
+        btn.disabled = n < 2;
+        btn.title = n < 2 ? 'Для лота выберите минимум 2 детали' : '';
+        btn.textContent = n < 2 ? '🧩 Собрать лот (нужно ещё 1)' : '🧩 Собрать лот';
+    }
+    bar.hidden = false;
+}
+
+function clearSelection() {
+    selectedItemIds.clear();
+    document.querySelectorAll('#itemsGrid .checkbox-select input[type="checkbox"]')
+        .forEach(cb => { cb.checked = false; });
+    updateSelectionBar();
+}
+
+function plural(n, one, few, many) {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
 }
 
 async function deleteItem(id) {
@@ -287,15 +464,16 @@ function openItemCard(id) {
     document.getElementById('itemCardSellBtn').style.display = canSell ? '' : 'none';
     document.getElementById('itemCardDeleteBtn').style.display = canDelete ? '' : 'none';
 
-    const lotBadge = item.lotId ? `<span class="badge" style="background:#ede9fe;color:#6d28d9;">В лоте: ${escHtml(item.lotTitle || '')}</span>` : '';
+    const lotBadge = item.lotId ? `<span class="badge lot-badge">🧩 В лоте: ${escHtml(item.lotTitle || '')}</span>` : '';
     const soldInfo = item.status === 'USED' ? usedInOrderBlock(item) : item.salePrice != null ? `
-        <div class="part-price">Продано: ${formatCurrency(item.salePrice)} · ${formatDate(item.saleDate)}
+        <div class="part-price">Продано: <b>${formatCurrency(item.salePrice)}</b> · ${formatDate(item.saleDate)}
             <span class="${item.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${item.profit >= 0 ? '+' : ''}${formatCurrency(item.profit)})</span>
         </div>` : '';
     document.getElementById('itemCardStatusRow').innerHTML = `
         <span class="status-badge status-${item.status.toLowerCase()}">${partStatusLabel(item)}</span>
         ${lotBadge}
-        ${soldInfo}`;
+        ${soldInfo}
+        <div class="part-price">Закупка: <b>${formatCurrency(item.purchasePrice)}</b> · ${formatDate(item.purchaseDate)}</div>`;
 
     openModal('itemCardModal');
 }
@@ -401,11 +579,39 @@ async function deleteItemPhoto(photoId) {
 // ===== Продажа (деталь или лот) =====
 
 function openSell(type, id, title) {
-    sellContext = { type, id, title };
+    sellContext = { type, id, title, cost: 0 };
+    if (type === 'item') {
+        const item = allItemsCache.find(i => i.id === id);
+        if (item) sellContext.cost = Number(item.purchasePrice) || 0;
+    } else {
+        const lot = lastLoadedLots.find(l => l.id === id);
+        if (lot) sellContext.cost = Number(lot.costTotal) || 0;
+    }
     document.getElementById('sellModalTitle').textContent = 'Продажа: ' + title;
     document.getElementById('sellForm').reset();
     document.getElementById('sellDate').value = nowLocalInputValue();
+    updateSellInfo();
     openModal('sellModal');
+}
+
+/** Подсказка в окне продажи: себестоимость и прибыль при введённой цене. */
+function updateSellInfo() {
+    const box = document.getElementById('sellInfo');
+    if (!box || !sellContext) return;
+    const cost = Number(sellContext.cost) || 0;
+    const priceRaw = val('sellPrice');
+    const price = priceRaw === '' ? NaN : parseFloat(priceRaw);
+
+    let html = `Себестоимость: <b>${formatCurrency(cost)}</b>`;
+    if (!Number.isNaN(price)) {
+        const profit = price - cost;
+        const cls = profit >= 0 ? 'profit-pos' : 'profit-neg';
+        const pct = cost > 0 ? ` <span class="sell-info-note">(${Math.round(profit / cost * 100)}%)</span>` : '';
+        html += `<br>Прибыль: <b class="${cls}">${profit >= 0 ? '+' : ''}${formatCurrency(profit)}</b>${pct}`;
+    } else {
+        html += '<br><span class="sell-info-note">Введите цену продажи — посчитаем прибыль.</span>';
+    }
+    box.innerHTML = html;
 }
 
 async function submitSell(event) {
@@ -427,32 +633,56 @@ async function submitSell(event) {
 
 async function loadLots() {
     const lots = await PartsAPI.getLots();
-    lastLoadedLots = lots;
+    lastLoadedLots = Array.isArray(lots) ? lots : [];
+    updateTabCount('tabCountLots', lastLoadedLots.length);
+
     const box = document.getElementById('lotsList');
-    if (!lots.length) { box.innerHTML = '<p class="empty">Лотов пока нет</p>'; return; }
+    const summary = document.getElementById('lotsSummary');
+    const active = lastLoadedLots.filter(l => l.status === 'IN_STOCK').length;
+    if (summary) {
+        summary.textContent = lastLoadedLots.length
+            ? `Лотов: ${lastLoadedLots.length} · в наличии: ${active} · продано: ${lastLoadedLots.length - active}`
+            : '';
+    }
 
-    box.innerHTML = lots.map(lot => {
-        const soldBlock = lot.salePrice != null ? `
-            <div class="part-price">Продано: ${formatCurrency(lot.salePrice)}
-                <span class="${lot.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${lot.profit >= 0 ? '+' : ''}${formatCurrency(lot.profit)})</span>
-            </div>` : `<div class="part-price">Себестоимость: ${formatCurrency(lot.costTotal)}</div>`;
-        const itemsHtml = (lot.items || []).map(i => `<li>${escHtml(i.title)} — ${formatCurrency(i.purchasePrice)}</li>`).join('');
-        const canSell = lot.status === 'IN_STOCK';
+    if (!lastLoadedLots.length) { box.innerHTML = emptyLotsHtml(); return; }
+    box.innerHTML = lastLoadedLots.map(renderLotCard).join('');
+}
 
-        return `
-        <div class="lot-card">
-            <div class="part-title">🧩 ${escHtml(lot.title)}
-                <span class="status-badge status-${lot.status.toLowerCase()}">${lot.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
-            </div>
-            <ul class="lot-items-list">${itemsHtml}</ul>
-            ${soldBlock}
-            <div class="card-actions">
-                ${canSell ? `<button class="btn btn-sm btn-secondary" onclick="openEditLotModal(${lot.id})">✏️ Переименовать</button>` : ''}
-                ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, ${jsArg(lot.title)})">Продано</button>` : ''}
-                ${canSell ? `<button class="btn btn-sm btn-danger" onclick="disbandLot(${lot.id})">Разобрать</button>` : ''}
-            </div>
-        </div>`;
-    }).join('');
+function emptyLotsHtml() {
+    return `<div class="parts-empty">
+        <div class="parts-empty-icon">🧩</div>
+        <div class="parts-empty-title">Лотов пока нет</div>
+        <div class="parts-empty-text">Лот — это несколько деталей, которые продаются вместе одной суммой. Отметьте «в лот» две и более детали во вкладке «Детали» и нажмите «Собрать лот».</div>
+        <button class="btn btn-primary" onclick="switchView('items')">Перейти к деталям</button>
+    </div>`;
+}
+
+function renderLotCard(lot) {
+    const canSell = lot.status === 'IN_STOCK';
+    const items = lot.items || [];
+    const itemsHtml = items.map(i =>
+        `<li><span>${escHtml(i.title)}</span><span class="lot-item-price">${formatCurrency(i.purchasePrice)}</span></li>`).join('');
+    const soldBlock = lot.salePrice != null ? `
+        <div class="part-price">Продано: <b>${formatCurrency(lot.salePrice)}</b>
+            <span class="${lot.profit >= 0 ? 'profit-pos' : 'profit-neg'}">(${lot.profit >= 0 ? '+' : ''}${formatCurrency(lot.profit)})</span>
+        </div>` : `<div class="part-price">Себестоимость: <b>${formatCurrency(lot.costTotal)}</b></div>`;
+
+    return `
+    <div class="lot-card">
+        <div class="lot-head">
+            <div class="part-title">🧩 ${escHtml(lot.title)}</div>
+            <span class="status-badge status-${lot.status.toLowerCase()}">${lot.status === 'SOLD' ? 'Продано' : 'В наличии'}</span>
+        </div>
+        <div class="lot-meta">Деталей: ${items.length}</div>
+        <ul class="lot-items-list">${itemsHtml}</ul>
+        ${soldBlock}
+        <div class="card-actions">
+            ${canSell ? `<button class="btn btn-sm btn-secondary" onclick="openEditLotModal(${lot.id})">✏️ Переименовать</button>` : ''}
+            ${canSell ? `<button class="btn btn-sm btn-success" onclick="openSell('lot', ${lot.id}, ${jsArg(lot.title)})">Продано</button>` : ''}
+            ${canSell ? `<button class="btn btn-sm btn-danger" onclick="disbandLot(${lot.id})">Разобрать</button>` : ''}
+        </div>
+    </div>`;
 }
 
 async function disbandLot(id) {
@@ -463,9 +693,14 @@ async function disbandLot(id) {
 }
 
 function openCreateLotModal() {
-    document.getElementById('createLotForm').reset();
     const selected = allItemsCache.filter(i => selectedItemIds.has(i.id));
-    document.getElementById('lotItemsPreview').innerHTML = selected.map(i => `<li>${escHtml(i.title)} — ${formatCurrency(i.purchasePrice)}</li>`).join('');
+    document.getElementById('createLotForm').reset();
+    document.getElementById('lotItemsPreview').innerHTML = selected
+        .map(i => `<li><span>${escHtml(i.title)}</span><span class="lot-item-price">${formatCurrency(i.purchasePrice)}</span></li>`)
+        .join('');
+    const total = selected.reduce((s, i) => s + Number(i.purchasePrice || 0), 0);
+    const totalEl = document.getElementById('lotItemsTotal');
+    if (totalEl) totalEl.textContent = `Себестоимость лота: ${formatCurrency(total)}`;
     openModal('createLotModal');
 }
 
@@ -478,6 +713,7 @@ async function submitCreateLot(event) {
 
     closeModal('createLotModal');
     showNotification('Лот создан', 'success');
+    selectedItemIds.clear();
     switchView('lots');
     loadStats();
 }
