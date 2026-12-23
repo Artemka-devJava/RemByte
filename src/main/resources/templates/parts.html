@@ -57,18 +57,26 @@
             <li><b>В ремонт.</b> Если деталь ставится в заказ, добавьте её из карточки заказа — здесь она получит статус «В заказе» со ссылкой на этот заказ.</li>
             <li><b>Лот.</b> Отметьте «в лот» две и более детали и нажмите «Собрать лот» — лот продаётся одной суммой, а потом его можно «Разобрать» обратно.</li>
           </ol>
-          <p class="parts-help-note">«Стартовый бюджет» — сумма, с которой вы начали закупки: баланс считается как бюджет + продажи − закупки. «Склад» — себестоимость деталей, которые ещё лежат в наличии. Период вверху влияет на «Прибыль», «Выручку» и «Закуплено за период», но не на баланс и склад.</p>
+          <p class="parts-help-note">«Стартовый бюджет» — сумма, с которой вы начали закупки: баланс считается как бюджет + продажи − закупки. «Склад» — себестоимость деталей, которые ещё лежат в наличии. Период вверху (готовый или даты «с»/«по») влияет на «Прибыль», «Выручку» и «Закуплено за период», но не на баланс и склад.</p>
         </div>
       </details>
 
       <div class="filter-bar parts-period-bar">
         <label for="periodSelect">Период статистики:</label>
-        <select id="periodSelect" onchange="loadStats()">
+        <select id="periodSelect" onchange="onPeriodChange()">
           <option value="today">Сегодня</option>
           <option value="week">7 дней</option>
           <option value="month" selected>30 дней</option>
           <option value="all">Всё время</option>
+          <option value="custom">📅 Свой период</option>
         </select>
+
+        <span class="parts-date-range" id="partsDateRange" hidden>
+          <label for="statsFrom">с</label>
+          <input type="date" id="statsFrom" onchange="loadStats()">
+          <label for="statsTo">по</label>
+          <input type="date" id="statsTo" onchange="loadStats()">
+        </span>
 
         <span class="parts-budget-wrap">
           <label for="budgetInput">Стартовый бюджет, ₽:</label>

@@ -54,15 +54,63 @@ function switchView(view) {
 
 // ===== Статистика и бюджет =====
 
+let lastQuickPeriod = 'month';
+
+/** Переключение готового периода / «Свой период» (календарь «с» — «по»). */
+function onPeriodChange() {
+    const period = document.getElementById('periodSelect').value;
+    const range = document.getElementById('partsDateRange');
+    if (period === 'custom') {
+        const fromEl = document.getElementById('statsFrom');
+        const toEl = document.getElementById('statsTo');
+        if (fromEl && toEl && !fromEl.value && !toEl.value) {
+            const now = new Date();
+            const days = lastQuickPeriod === 'today' ? 0 : lastQuickPeriod === 'week' ? 6 : 29;
+            const from = new Date(now);
+            from.setDate(from.getDate() - days);
+            fromEl.value = toDateInputValue(from);
+            toEl.value = toDateInputValue(now);
+        }
+        if (range) range.hidden = false;
+    } else {
+        lastQuickPeriod = period;
+        if (range) range.hidden = true;
+    }
+    loadStats();
+}
+
+function toDateInputValue(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 async function loadStats() {
     const period = document.getElementById('periodSelect').value;
-    let from = null;
     const now = new Date();
-    if (period === 'today') { from = new Date(now); from.setHours(0, 0, 0, 0); }
-    else if (period === 'week') { from = new Date(now.getTime() - 7 * 86400000); }
-    else if (period === 'month') { from = new Date(now.getTime() - 30 * 86400000); }
+    const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+    const endOfDay = (d) => { const x = new Date(d); x.setHours(23, 59, 59, 0); return x; };
 
-    const stats = await PartsAPI.getStats(from, null);
+    let from = null;
+    let to = null;
+
+    if (period === 'today') { from = startOfDay(now); to = endOfDay(now); }
+    else if (period === 'week') { from = startOfDay(new Date(now.getTime() - 6 * 86400000)); to = endOfDay(now); }
+    else if (period === 'month') { from = startOfDay(new Date(now.getTime() - 29 * 86400000)); to = endOfDay(now); }
+    else if (period === 'custom') {
+        const fromVal = val('statsFrom');
+        const toVal = val('statsTo');
+        from = fromVal ? new Date(fromVal + 'T00:00:00') : null;
+        to = toVal ? new Date(toVal + 'T23:59:59') : null;
+        if (!from && !to) { showNotification('Укажите даты периода «с» и «по»', 'warning'); return; }
+        if (from && to && from > to) { showNotification('Дата «с» не может быть позже даты «по»', 'warning'); return; }
+        // Подсказки в календаре, чтобы нельзя было выбрать порядок наоборот
+        const fromEl = document.getElementById('statsFrom');
+        const toEl = document.getElementById('statsTo');
+        if (fromEl && toVal) fromEl.max = toVal;
+        if (toEl && fromVal) toEl.min = fromVal;
+    }
+
+    const stats = await PartsAPI.getStats(from, to);
     if (!stats) { showNotification('Ошибка загрузки статистики', 'error'); return; }
     document.getElementById('statBalance').textContent = formatCurrency(stats.currentBalance);
     document.getElementById('statProfit').textContent = formatCurrency(stats.profitSum);
