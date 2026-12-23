@@ -4,10 +4,10 @@
 <head>
   <th:block th:replace="~{fragments/head-common :: commonHead('FixByte CRM — Услуги')}"></th:block>
   <style>
-    .sidebar-user{padding:12px 14px;border-top:1px solid rgba(255,255,255,.07);margin-top:auto;}
+    .sidebar-user{padding:12px 14px;border-top:1px solid var(--sidebar-border);margin-top:auto;}
     .sidebar-user-name{font-size:12px;color:var(--sidebar-text);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-    .btn-sidebar-logout{display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.2);border-radius:7px;color:#fca5a5;font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .2s;}
-    .btn-sidebar-logout:hover{background:rgba(239,68,68,.2);color:#fff;}
+    .btn-sidebar-logout{display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;background:transparent;border:1px solid var(--sidebar-border);border-radius:999px;color:var(--sidebar-muted);font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .2s;}
+    .btn-sidebar-logout:hover{background:var(--c-danger-bg);color:var(--c-danger);}
     .cat-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;background:var(--c-bg);border:1px solid var(--c-border);border-radius:20px;font-size:12.5px;cursor:default;}
     .cat-chip-del{cursor:pointer;color:var(--c-muted);font-size:14px;line-height:1;background:none;border:none;padding:0;}
     .cat-chip-del:hover{color:var(--c-danger);}
