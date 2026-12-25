@@ -527,6 +527,34 @@ a:hover { text-decoration: underline; }
 .order-detail-value { flex:1; color:var(--c-text); font-size:14px; }
 .order-detail-divider { border:none; border-top:1px solid var(--c-border); margin:12px 0; }
 
+/* ── Вкладки карточки заказа ─────────────────────────── */
+.order-tabs {
+  display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto;
+  position: sticky; top: 0; z-index: 5;
+  background: var(--c-card);
+  padding: 4px 0 10px; margin: 0 0 14px;
+  border-bottom: 1px solid var(--c-border);
+  scrollbar-width: thin;
+}
+.order-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 11px; border: 1px solid transparent; border-radius: 999px;
+  background: transparent; color: var(--c-muted);
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.2;
+  cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.order-tab:hover { background: var(--c-bg); color: var(--c-text); }
+.order-tab.active { background: var(--c-primary-l); color: var(--c-primary-h); border-color: #cfe5f5; }
+.order-tab-count {
+  display: inline-block; min-width: 18px; padding: 1px 5px; border-radius: 999px;
+  background: var(--c-bg); color: var(--c-muted); font-size: 11px; font-weight: 700; text-align: center;
+}
+.order-tab-count[hidden] { display: none; }
+.order-tab.active .order-tab-count { background: #fff; color: var(--c-primary-h); }
+.order-tab-panel { display: none; }
+.order-tab-panel.active { display: block; }
+#createOrderModal .modal-content { max-width: 640px; }
 /* Финансовая сводка заказа — компактные плашки вместо построчного списка */
 .order-stats-grid {
   display: grid;

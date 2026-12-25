@@ -658,6 +658,45 @@ async function remindAboutOrder() {
     }
 }
 
+/* ── Вкладки карточки заказа ─────────────────────────────── */
+function switchOrderTab(name) {
+    const modal = document.getElementById('viewOrderModal');
+    if (!modal) return;
+    modal.querySelectorAll('.order-tab').forEach(btn => {
+        const active = btn.dataset.orderTab === name;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    modal.querySelectorAll('.order-tab-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.orderPanel === name);
+    });
+    const content = modal.querySelector('.modal-content');
+    if (content) content.scrollTop = 0;
+}
+
+function setOrderTabCount(id, count) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const n = Number(count) || 0;
+    el.textContent = n > 0 ? String(n) : '';
+    el.hidden = !(n > 0);
+}
+
+function switchOrderFormTab(name) {
+    const modal = document.getElementById('createOrderModal');
+    if (!modal) return;
+    modal.querySelectorAll('.order-tab').forEach(btn => {
+        const active = btn.dataset.orderFormTab === name;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    modal.querySelectorAll('.order-tab-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.orderFormPanel === name);
+    });
+    const content = modal.querySelector('.modal-content');
+    if (content) content.scrollTop = 0;
+}
+
 async function viewOrder(id) {
     const order = await OrderAPI.getById(id);
     if (!order) { showNotification('Заказ не найден', 'error'); return; }
@@ -686,6 +725,7 @@ async function viewOrder(id) {
     const vReminderDate = document.getElementById('vReminderDate');
     if (vReminderDate) vReminderDate.value = '';
 
+    switchOrderTab('overview');
     document.getElementById('viewOrderModal').style.display = 'block';
 }
 
@@ -745,6 +785,7 @@ function renderOrderDetails(order) {
     document.getElementById('btnWarrantyClaim').disabled = !!order.warrantyParentId;
 
     renderViewOrderLines(order);
+    setOrderTabCount('orderTabCountLines', Array.isArray(order.lines) ? order.lines.length : 0);
 
     const balance = (Number(order.totalPrice) || 0) - (Number(order.paidAmount) || 0);
     const balEl = document.getElementById('vOrderBalance');
@@ -1177,6 +1218,7 @@ function resetOrderForm() {
 
 function openCreateOrderForm() {
     resetOrderForm();
+    switchOrderFormTab('client');
     // По умолчанию мастер — тот, кто оформляет заказ (можно сменить).
     const me = currentStaffId();
     if (me) document.getElementById('orderAssignee').value = String(me);
@@ -1200,10 +1242,10 @@ async function submitOrder(event) {
     const editingId = form.dataset.editingId;
 
     const clientId = document.getElementById('clientId').value;
-    if (!clientId) { showNotification('Выберите или создайте клиента', 'warning'); return; }
+    if (!clientId) { showNotification('Выберите или создайте клиента', 'warning'); switchOrderFormTab('client'); return; }
 
     const deviceDescription = document.getElementById('deviceDescription').value.trim();
-    if (!deviceDescription) { showNotification('Опишите устройство и проблему', 'warning'); return; }
+    if (!deviceDescription) { showNotification('Опишите устройство и проблему', 'warning'); switchOrderFormTab('client'); return; }
 
     const notes = document.getElementById('orderNotes').value.trim();
     const materialCost = Math.max(0, Number(document.getElementById('orderMaterialCost').value) || 0);
@@ -1259,6 +1301,7 @@ async function editOrder(id) {
     if (!order) { showNotification('Заказ не найден', 'error'); return; }
 
     resetOrderForm();
+    switchOrderFormTab('client');
     document.getElementById('createOrderForm').dataset.editingId = String(id);
     document.getElementById('orderModalTitle').textContent = `✏️ Редактирование заказа ${order.orderNumber}`;
     document.getElementById('createOrderModal').style.display = 'block';
@@ -1429,6 +1472,7 @@ function renderOrderMedia(order) {
     const photos = Array.isArray(order.photoUrls) ? order.photoUrls : [];
     const videos = Array.isArray(order.videoUrls) ? order.videoUrls : [];
     const files  = Array.isArray(order.fileUrls)  ? order.fileUrls  : [];
+    setOrderTabCount('orderTabCountFiles', photos.length + videos.length + files.length);
 
     if (!photos.length && !videos.length && !files.length) {
         container.innerHTML = '<div class="order-media-empty">Нет вложений</div>';

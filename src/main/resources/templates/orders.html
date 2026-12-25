@@ -81,225 +81,251 @@
 
 <!-- ===== МОДАЛ: Просмотр / Редактирование заказа ===== -->
 <div id="viewOrderModal" class="modal" style="display:none;">
-  <div class="modal-content" style="max-width:600px;">
+  <div class="modal-content" style="max-width:660px;">
     <div class="modal-header">
       <h2 id="viewOrderTitle">Заказ</h2>
       <button class="close" onclick="closeViewOrderModal()">&times;</button>
     </div>
     <div class="modal-body">
-      <!-- Детали заказа -->
-      <div id="orderDetailsBlock">
-        <div class="order-detail-row">
-          <span class="order-detail-label">Номер</span>
-          <span class="order-detail-value" id="vOrderNumber">—</span>
+      <div class="order-tabs" role="tablist" aria-label="Разделы заказа">
+        <button type="button" class="order-tab active" role="tab" aria-selected="true" data-order-tab="overview" onclick="switchOrderTab('overview')">📋 Обзор</button>
+        <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-tab="lines" onclick="switchOrderTab('lines')">🧾 Состав <span class="order-tab-count" id="orderTabCountLines" hidden></span></button>
+        <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-tab="status" onclick="switchOrderTab('status')">🔄 Статус</button>
+        <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-tab="payments" onclick="switchOrderTab('payments')">💳 Оплата</button>
+        <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-tab="files" onclick="switchOrderTab('files')">📎 Вложения <span class="order-tab-count" id="orderTabCountFiles" hidden></span></button>
+        <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-tab="history" onclick="switchOrderTab('history')">🕘 История</button>
+      </div>
+
+      <!-- РАЗДЕЛ: Обзор -->
+      <div class="order-tab-panel active" data-order-panel="overview">
+        <!-- Детали заказа -->
+        <div id="orderDetailsBlock">
+          <div class="order-detail-row">
+            <span class="order-detail-label">Номер</span>
+            <span class="order-detail-value" id="vOrderNumber">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Клиент</span>
+            <span class="order-detail-value" id="vOrderClient">—</span>
+          </div>
+          <div class="order-detail-row" id="vOrderDeviceLinkRow" hidden>
+            <span class="order-detail-label">Устройство клиента</span>
+            <span class="order-detail-value" id="vOrderDeviceLink">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Проблема</span>
+            <span class="order-detail-value" id="vOrderDevice">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Мастер</span>
+            <span class="order-detail-value" id="vOrderAssignee">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Срок готовности</span>
+            <span class="order-detail-value" id="vOrderDue">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Гарантия</span>
+            <span class="order-detail-value" id="vOrderWarranty">—</span>
+          </div>
+          <div class="order-detail-row" id="vOrderWarrantyParentRow" hidden>
+            <span class="order-detail-label">Гарантийный случай</span>
+            <span class="order-detail-value" id="vOrderWarrantyParent">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Заметки</span>
+            <span class="order-detail-value" id="vOrderNotes">—</span>
+          </div>
+          <div class="order-detail-row">
+            <span class="order-detail-label">Создан</span>
+            <span class="order-detail-value" id="vOrderCreated">—</span>
+          </div>
         </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Клиент</span>
-          <span class="order-detail-value" id="vOrderClient">—</span>
+
+        <div class="order-stats-grid">
+          <div class="order-stat-card order-stat-total">
+            <span class="order-stat-label">Сумма</span>
+            <span class="order-stat-value" id="vOrderTotal">—</span>
+          </div>
+          <div class="order-stat-card">
+            <span class="order-stat-label">Оплачено</span>
+            <span class="order-stat-value" id="vOrderPaid">—</span>
+          </div>
+          <div class="order-stat-card">
+            <span class="order-stat-label">Остаток</span>
+            <span class="order-stat-value" id="vOrderBalance">—</span>
+          </div>
+          <div class="order-stat-card">
+            <span class="order-stat-label">Расходники и детали</span>
+            <span class="order-stat-value" id="vOrderMaterialCost">—</span>
+          </div>
+          <div class="order-stat-card">
+            <span class="order-stat-label">Прибыль</span>
+            <span class="order-stat-value" id="vOrderProfit">—</span>
+          </div>
         </div>
-        <div class="order-detail-row" id="vOrderDeviceLinkRow" hidden>
-          <span class="order-detail-label">Устройство клиента</span>
-          <span class="order-detail-value" id="vOrderDeviceLink">—</span>
+
+        <div class="form-group order-action-row">
+          <div class="order-action-item">
+            <button class="btn btn-secondary" type="button" onclick="openAcceptanceAct()">
+              📄 Акт приёмки (PDF)
+            </button>
+            <small class="upload-hint">формируется по данным заказа и сохраняется в него</small>
+          </div>
+          <div class="order-action-item">
+            <div class="order-action-inline">
+              <input type="datetime-local" id="vReminderDate">
+              <button class="btn btn-secondary" type="button" onclick="remindAboutOrder()">
+                🔔 Напомнить перезвонить
+              </button>
+            </div>
+          </div>
         </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Проблема</span>
-          <span class="order-detail-value" id="vOrderDevice">—</span>
-        </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Мастер</span>
-          <span class="order-detail-value" id="vOrderAssignee">—</span>
-        </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Срок готовности</span>
-          <span class="order-detail-value" id="vOrderDue">—</span>
-        </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Гарантия</span>
-          <span class="order-detail-value" id="vOrderWarranty">—</span>
-        </div>
-        <div class="order-detail-row" id="vOrderWarrantyParentRow" hidden>
-          <span class="order-detail-label">Гарантийный случай</span>
-          <span class="order-detail-value" id="vOrderWarrantyParent">—</span>
-        </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Заметки</span>
-          <span class="order-detail-value" id="vOrderNotes">—</span>
-        </div>
-        <div class="order-detail-row">
-          <span class="order-detail-label">Создан</span>
-          <span class="order-detail-value" id="vOrderCreated">—</span>
+
+        <div class="form-group order-action-row">
+          <div class="order-action-item">
+            <button class="btn btn-secondary" type="button" id="btnWarrantyCard" onclick="openWarrantyCard()">
+              🛡 Гарантийный талон (PDF)
+            </button>
+            <small class="upload-hint" id="warrantyCardHint">для завершённого заказа с гарантией</small>
+          </div>
+          <div class="order-action-item">
+            <button class="btn btn-secondary" type="button" id="btnWarrantyClaim" onclick="createWarrantyClaim()">
+              🔁 Гарантийный случай
+            </button>
+            <small class="upload-hint">новый заказ того же клиента и устройства</small>
+          </div>
+          <div class="order-action-item">
+            <button class="btn btn-secondary" type="button" onclick="copyClientStatusLink()">
+              🔗 Ссылка для клиента
+            </button>
+            <small class="upload-hint">страница статуса: номер + 4 цифры телефона</small>
+          </div>
         </div>
       </div>
 
-      <div class="order-stats-grid">
-        <div class="order-stat-card order-stat-total">
-          <span class="order-stat-label">Сумма</span>
-          <span class="order-stat-value" id="vOrderTotal">—</span>
-        </div>
-        <div class="order-stat-card">
-          <span class="order-stat-label">Оплачено</span>
-          <span class="order-stat-value" id="vOrderPaid">—</span>
-        </div>
-        <div class="order-stat-card">
-          <span class="order-stat-label">Остаток</span>
-          <span class="order-stat-value" id="vOrderBalance">—</span>
-        </div>
-        <div class="order-stat-card">
-          <span class="order-stat-label">Расходники и детали</span>
-          <span class="order-stat-value" id="vOrderMaterialCost">—</span>
-        </div>
-        <div class="order-stat-card">
-          <span class="order-stat-label">Прибыль</span>
-          <span class="order-stat-value" id="vOrderProfit">—</span>
+      <!-- РАЗДЕЛ: Состав -->
+      <div class="order-tab-panel" data-order-panel="lines">
+        <!-- Состав заказа -->
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Состав заказа:</label>
+          <div id="vOrderLines" class="order-lines"></div>
+          <div class="combo" id="vServiceCombo" style="margin-top:8px;">
+            <input type="text" id="vServiceSearch" placeholder="➕ Добавить услугу в заказ…">
+            <div id="vServiceComboMenu" class="combo-menu" hidden></div>
+          </div>
+          <div class="combo" id="vPartCombo" style="margin-top:8px;">
+            <input type="text" id="vPartSearch" placeholder="📦 Поставить деталь со склада…">
+            <div id="vPartComboMenu" class="combo-menu" hidden></div>
+          </div>
+          <div id="vPartPriceBox" class="inline-create" hidden>
+            <div id="vPartPriceInfo" style="font-size:13px;margin-bottom:6px;"></div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <label for="vPartPrice" style="font-size:13px;white-space:nowrap;">Цена для клиента, ₽:</label>
+              <input type="number" id="vPartPrice" min="0" step="10" style="flex:1;">
+              <button type="button" class="btn btn-sm btn-primary" onclick="confirmAddPart()">Поставить</button>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="cancelAddPart()">Отмена</button>
+            </div>
+          </div>
+          <small class="upload-hint">Деталь уходит со склада по закупочной цене; убрали из заказа — вернётся на склад.</small>
         </div>
       </div>
 
-      <div class="form-group order-action-row">
-        <div class="order-action-item">
-          <button class="btn btn-secondary" type="button" onclick="openAcceptanceAct()">
-            📄 Акт приёмки (PDF)
-          </button>
-          <small class="upload-hint">формируется по данным заказа и сохраняется в него</small>
+      <!-- РАЗДЕЛ: Статус -->
+      <div class="order-tab-panel" data-order-panel="status">
+        <!-- Смена статуса -->
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Изменить статус:</label>
+          <select id="vOrderStatus" class="form-group select" style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:14px;font-family:inherit;">
+            <option value="NEW">🆕 Новый</option>
+            <option value="IN_PROGRESS">🔧 В работе</option>
+            <option value="WAITING_FOR_PARTS">⏳ Ожидание деталей</option>
+            <option value="READY">✅ Готов к выдаче</option>
+            <option value="COMPLETED">🏁 Завершён</option>
+            <option value="CANCELLED">❌ Отменён</option>
+          </select>
         </div>
-        <div class="order-action-item">
-          <div class="order-action-inline">
-            <input type="datetime-local" id="vReminderDate">
-            <button class="btn btn-secondary" type="button" onclick="remindAboutOrder()">
-              🔔 Напомнить перезвонить
+
+        <!-- Комментарий для клиента -->
+        <div class="form-group">
+          <label for="vOrderComment" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Комментарий для клиента:</label>
+          <textarea id="vOrderComment" rows="2" maxlength="500"
+                    placeholder="Например: готово, можно забирать до 18:00"
+                    style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:14px;font-family:inherit;resize:vertical;"></textarea>
+          <small class="upload-hint">Показывается клиенту на странице отслеживания рядом со статусом.</small>
+        </div>
+
+        <button class="btn btn-primary btn-block" type="button" onclick="saveOrderStatus()">💾 Сохранить статус</button>
+      </div>
+
+      <!-- РАЗДЕЛ: Оплата -->
+      <div class="order-tab-panel" data-order-panel="payments">
+        <!-- Добавить оплату -->
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Внести оплату:</label>
+          <div class="payment-add-box">
+            <div class="payment-input-group">
+              <span class="payment-currency">₽</span>
+              <input type="number" id="vPaymentAmount" min="0" step="100" placeholder="Сумма">
+              <select id="vPaymentMethod">
+                <option value="CASH">💵 Наличные</option>
+                <option value="CARD">💳 Карта</option>
+                <option value="TRANSFER">🏦 Перевод</option>
+                <option value="INSTALLMENT">📅 Рассрочка</option>
+              </select>
+            </div>
+            <button class="btn btn-success payment-submit-btn" onclick="addPaymentFromModal()">
+              <span>✅</span> Оплата
             </button>
           </div>
+          <div id="vPaymentHistory" class="payment-history" style="margin-top:10px;"></div>
         </div>
       </div>
 
-      <div class="form-group order-action-row">
-        <div class="order-action-item">
-          <button class="btn btn-secondary" type="button" id="btnWarrantyCard" onclick="openWarrantyCard()">
-            🛡 Гарантийный талон (PDF)
-          </button>
-          <small class="upload-hint" id="warrantyCardHint">для завершённого заказа с гарантией</small>
-        </div>
-        <div class="order-action-item">
-          <button class="btn btn-secondary" type="button" id="btnWarrantyClaim" onclick="createWarrantyClaim()">
-            🔁 Гарантийный случай
-          </button>
-          <small class="upload-hint">новый заказ того же клиента и устройства</small>
-        </div>
-        <div class="order-action-item">
-          <button class="btn btn-secondary" type="button" onclick="copyClientStatusLink()">
-            🔗 Ссылка для клиента
-          </button>
-          <small class="upload-hint">страница статуса: номер + 4 цифры телефона</small>
-        </div>
-      </div>
-
-      <hr class="order-detail-divider">
-
-      <!-- Состав заказа -->
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Состав заказа:</label>
-        <div id="vOrderLines" class="order-lines"></div>
-        <div class="combo" id="vServiceCombo" style="margin-top:8px;">
-          <input type="text" id="vServiceSearch" placeholder="➕ Добавить услугу в заказ…">
-          <div id="vServiceComboMenu" class="combo-menu" hidden></div>
-        </div>
-        <div class="combo" id="vPartCombo" style="margin-top:8px;">
-          <input type="text" id="vPartSearch" placeholder="📦 Поставить деталь со склада…">
-          <div id="vPartComboMenu" class="combo-menu" hidden></div>
-        </div>
-        <div id="vPartPriceBox" class="inline-create" hidden>
-          <div id="vPartPriceInfo" style="font-size:13px;margin-bottom:6px;"></div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <label for="vPartPrice" style="font-size:13px;white-space:nowrap;">Цена для клиента, ₽:</label>
-            <input type="number" id="vPartPrice" min="0" step="10" style="flex:1;">
-            <button type="button" class="btn btn-sm btn-primary" onclick="confirmAddPart()">Поставить</button>
-            <button type="button" class="btn btn-sm btn-secondary" onclick="cancelAddPart()">Отмена</button>
+      <!-- РАЗДЕЛ: Вложения -->
+      <div class="order-tab-panel" data-order-panel="files">
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Вложения (фото, видео, документы):</label>
+          <div id="vOrderMedia" class="order-media-grid">
+            <div class="order-media-empty">Нет вложений</div>
           </div>
         </div>
-        <small class="upload-hint">Деталь уходит со склада по закупочной цене; убрали из заказа — вернётся на склад.</small>
-      </div>
 
-      <!-- Смена статуса -->
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Изменить статус:</label>
-        <select id="vOrderStatus" class="form-group select" style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:14px;font-family:inherit;">
-          <option value="NEW">🆕 Новый</option>
-          <option value="IN_PROGRESS">🔧 В работе</option>
-          <option value="WAITING_FOR_PARTS">⏳ Ожидание деталей</option>
-          <option value="READY">✅ Готов к выдаче</option>
-          <option value="COMPLETED">🏁 Завершён</option>
-          <option value="CANCELLED">❌ Отменён</option>
-        </select>
-      </div>
-
-      <!-- Комментарий для клиента -->
-      <div class="form-group">
-        <label for="vOrderComment" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Комментарий для клиента:</label>
-        <textarea id="vOrderComment" rows="2" maxlength="500"
-                  placeholder="Например: готово, можно забирать до 18:00"
-                  style="width:100%;padding:9px 12px;border:1.5px solid var(--c-border);border-radius:7px;font-size:14px;font-family:inherit;resize:vertical;"></textarea>
-        <small class="upload-hint">Показывается клиенту на странице отслеживания рядом со статусом.</small>
-      </div>
-
-      <!-- Добавить оплату -->
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Внести оплату:</label>
-        <div class="payment-add-box">
-          <div class="payment-input-group">
-            <span class="payment-currency">₽</span>
-            <input type="number" id="vPaymentAmount" min="0" step="100" placeholder="Сумма">
-            <select id="vPaymentMethod">
-              <option value="CASH">💵 Наличные</option>
-              <option value="CARD">💳 Карта</option>
-              <option value="TRANSFER">🏦 Перевод</option>
-              <option value="INSTALLMENT">📅 Рассрочка</option>
-            </select>
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Добавить вложения:</label>
+          <input type="file" id="vAttachmentFiles" multiple
+                 accept="image/*,video/*,.txt,.pdf,.doc,.docx,.xls,.xlsx,.csv,.rtf">
+          <label for="vAttachmentFiles" id="vAttachmentDropzone" class="attachment-dropzone" tabindex="0">
+            <div class="attachment-dropzone-icon">📥</div>
+            <div class="attachment-dropzone-text">Перетащите файлы сюда или нажмите для выбора</div>
+          </label>
+          <small class="upload-hint">Фото: jpg/jpeg/png/webp/gif до 15MB · Видео: mp4/webm/mov/m4v до 120MB · Документы: pdf/doc(x)/xls(x)/txt/csv/rtf до 20MB</small>
+          <div id="vAttachmentFilesList" class="selected-files"></div>
+          <div id="vUploadProgress" class="upload-progress" style="display:none;">
+            <div class="upload-progress-track">
+              <div id="vUploadProgressBar" class="upload-progress-bar" style="width:0%;"></div>
+            </div>
+            <div id="vUploadProgressText" class="upload-progress-text">0%</div>
           </div>
-          <button class="btn btn-success payment-submit-btn" onclick="addPaymentFromModal()">
-            <span>✅</span> Оплата
-          </button>
-        </div>
-        <div id="vPaymentHistory" class="payment-history" style="margin-top:10px;"></div>
-      </div>
-
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Вложения (фото, видео, документы):</label>
-        <div id="vOrderMedia" class="order-media-grid">
-          <div class="order-media-empty">Нет вложений</div>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">Добавить вложения:</label>
-        <input type="file" id="vAttachmentFiles" multiple
-               accept="image/*,video/*,.txt,.pdf,.doc,.docx,.xls,.xlsx,.csv,.rtf">
-        <label for="vAttachmentFiles" id="vAttachmentDropzone" class="attachment-dropzone" tabindex="0">
-          <div class="attachment-dropzone-icon">📥</div>
-          <div class="attachment-dropzone-text">Перетащите файлы сюда или нажмите для выбора</div>
-        </label>
-        <small class="upload-hint">Фото: jpg/jpeg/png/webp/gif до 15MB · Видео: mp4/webm/mov/m4v до 120MB · Документы: pdf/doc(x)/xls(x)/txt/csv/rtf до 20MB</small>
-        <div id="vAttachmentFilesList" class="selected-files"></div>
-        <div id="vUploadProgress" class="upload-progress" style="display:none;">
-          <div class="upload-progress-track">
-            <div id="vUploadProgressBar" class="upload-progress-bar" style="width:0%;"></div>
+          <div style="margin-top:8px;">
+            <button id="vUploadAttachmentsBtn" class="btn btn-secondary" type="button" onclick="uploadAttachmentsFromView()">📎 Загрузить файлы</button>
           </div>
-          <div id="vUploadProgressText" class="upload-progress-text">0%</div>
-        </div>
-        <div style="margin-top:8px;">
-          <button id="vUploadAttachmentsBtn" class="btn btn-secondary" type="button" onclick="uploadAttachmentsFromView()">📎 Загрузить файлы</button>
         </div>
       </div>
 
-      <div class="form-group">
-        <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">История изменений:</label>
-        <ul id="vOrderHistory" class="order-history"><li class="order-history-empty">—</li></ul>
+      <!-- РАЗДЕЛ: История -->
+      <div class="order-tab-panel" data-order-panel="history">
+        <div class="form-group">
+          <label style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--c-muted);">История изменений:</label>
+          <ul id="vOrderHistory" class="order-history"><li class="order-history-empty">—</li></ul>
+        </div>
       </div>
-    </div>
+        </div>
     <div class="modal-footer">
       <button class="btn btn-danger"    onclick="deleteCurrentOrder()" style="margin-right:auto;" sec:authorize="hasRole('ADMIN')">🗑 Удалить заказ</button>
       <button class="btn btn-secondary" onclick="closeViewOrderModal()">Закрыть</button>
       <button class="btn btn-accent"    id="btnPrintReceipt" onclick="openCurrentReceipt()" style="display:none;">🧾 Напечатать чек</button>
       <button class="btn btn-secondary" onclick="openEditFromView()">✏️ Редактировать</button>
-      <button class="btn btn-primary"   onclick="saveOrderStatus()">💾 Сохранить статус</button>
     </div>
   </div>
 </div>
@@ -312,8 +338,16 @@
       <button class="close" onclick="closeCreateOrderForm()">&times;</button>
     </div>
     <div class="modal-body">
-      <form id="createOrderForm" onsubmit="submitOrder(event)">
-        <div class="form-group">
+      <form id="createOrderForm" onsubmit="submitOrder(event)" novalidate>
+        <div class="order-tabs" role="tablist" aria-label="Разделы заказа">
+          <button type="button" class="order-tab active" role="tab" aria-selected="true" data-order-form-tab="client" onclick="switchOrderFormTab('client')">👤 Клиент и устройство</button>
+          <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-form-tab="work" onclick="switchOrderFormTab('work')">🧾 Работы</button>
+          <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-form-tab="terms" onclick="switchOrderFormTab('terms')">📅 Условия</button>
+          <button type="button" class="order-tab" role="tab" aria-selected="false" data-order-form-tab="photos" onclick="switchOrderFormTab('photos')">📎 Фото и видео</button>
+        </div>
+
+        <div class="order-tab-panel active" data-order-form-panel="client">
+<div class="form-group">
           <label>Клиент:</label>
           <div class="combo" id="clientCombo">
             <input type="text" id="clientSearch" placeholder="Начните вводить имя или телефон…">
@@ -359,21 +393,10 @@
           <label>Описание устройства и проблемы:</label>
           <textarea id="deviceDescription" required placeholder="Ноутбук Dell, не включается..."></textarea>
         </div>
-        <div class="order-form-grid">
-          <div class="form-group">
-            <label>Мастер:</label>
-            <select id="orderAssignee"><option value="">— не назначен —</option></select>
-          </div>
-          <div class="form-group">
-            <label>Срок готовности:</label>
-            <input type="date" id="orderDueDate">
-          </div>
-          <div class="form-group">
-            <label>Гарантия, дней:</label>
-            <input type="number" id="orderWarrantyDays" min="0" step="1" placeholder="из услуг или пусто">
-          </div>
         </div>
-        <div class="form-group">
+
+        <div class="order-tab-panel" data-order-form-panel="work">
+<div class="form-group">
           <label>Услуги и работы:</label>
           <div class="combo" id="serviceCombo">
             <input type="text" id="serviceSearch" placeholder="Найдите услугу или впишите свою…">
@@ -393,11 +416,32 @@
           </div>
           <small class="upload-hint">Вычитается из выручки при расчёте прибыли — не видно клиенту.</small>
         </div>
-        <div class="form-group">
+        </div>
+
+        <div class="order-tab-panel" data-order-form-panel="terms">
+<div class="order-form-grid">
+          <div class="form-group">
+            <label>Мастер:</label>
+            <select id="orderAssignee"><option value="">— не назначен —</option></select>
+          </div>
+          <div class="form-group">
+            <label>Срок готовности:</label>
+            <input type="date" id="orderDueDate">
+          </div>
+          <div class="form-group">
+            <label>Гарантия, дней:</label>
+            <input type="number" id="orderWarrantyDays" min="0" step="1" placeholder="из услуг или пусто">
+          </div>
+        </div>
+
+<div class="form-group">
           <label>Заметки:</label>
           <textarea id="orderNotes" placeholder="Дополнительная информация..."></textarea>
         </div>
-        <div class="form-group">
+        </div>
+
+        <div class="order-tab-panel" data-order-form-panel="photos">
+<div class="form-group">
           <label>Фото/видео к заказу:</label>
           <input type="file" id="createAttachmentFiles" multiple
                  accept="image/*,video/*,.txt,.pdf,.doc,.docx,.xls,.xlsx,.csv,.rtf">
@@ -414,6 +458,8 @@
             <div id="createUploadProgressText" class="upload-progress-text">0%</div>
           </div>
         </div>
+        </div>
+
         <div class="order-total-box">
           <span>💰 Итого:</span>
           <span id="orderTotalPrice">0 ₽</span>
